@@ -160,3 +160,27 @@
 "settings.usage.pollingInterval" = "Refresh interval";
 "settings.usage.pollingInterval.minutes.one" = "{count} minute";
 "settings.usage.pollingInterval.minutes.other" = "{count} minutes";
+
+/* Claude Statusline */
+"usage.claude.statusLine.notEnabled" = "Enable Claude statusline in Settings";
+"usage.claude.statusLine.waitingForData" = "Waiting for Claude Code response";
+"usage.claude.statusLine.invalidSnapshot" = "Quota snapshot is unreadable";
+"usage.claude.statusLine.stale" = "Quota snapshot expired";
+"usage.claude.statusLine.windowReset" = "Quota window reset, waiting for update";
+"usage.claude.statusLine.noData" = "No quota data";
+"settings.usage.claudeStatusLine.title" = "Claude Code statusline";
+"settings.usage.claudeStatusLine.status.enabled" = "Enabled";
+"settings.usage.claudeStatusLine.status.notEnabled" = "Not enabled";
+"settings.usage.claudeStatusLine.status.wrapperMissing" = "Wrapper missing";
+"settings.usage.claudeStatusLine.explanation" = "To show Claude Code 5-hour and weekly usage without touching credentials, IdleVillager installs a local wrapper script in Application Support, backs up ~/.claude/settings.json, and updates only statusLine.command. Your existing statusLine command (if any) is preserved and forwarded unchanged. Only rate_limits percentages and reset times are saved.";
+"settings.usage.claudeStatusLine.currentCommand" = "Current statusLine: {command}";
+"settings.usage.claudeStatusLine.forwardedCommand" = "Forwarding to: {command}";
+"settings.usage.claudeStatusLine.noOriginalCommand" = "No original statusLine was set. Restoring will remove statusLine.";
+"settings.usage.claudeStatusLine.wrapperMissingDetail" = "~/.claude/settings.json points to IdleVillager's wrapper script, but the script file is missing. You can re-enable or restore it.";
+"settings.usage.claudeStatusLine.enableButton" = "Agree & Enable Claude statusline";
+"settings.usage.claudeStatusLine.restoreButton" = "Restore Claude statusline";
+"claudeStatusLine.consent.windowTitle" = "Claude Code Usage Setup";
+"claudeStatusLine.consent.heading" = "Show Claude Code 5-hour & weekly usage?";
+"claudeStatusLine.consent.laterButton" = "Not Now";
+"claudeStatusLine.consent.settingsHint" = "You can enable or restore this anytime in Settings -> Usage.";
+"claudeStatusLine.error.invalidSettingsJSON" = "~/.claude/settings.json is not a valid JSON object. No changes were made.";

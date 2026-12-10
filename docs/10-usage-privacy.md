@@ -6,7 +6,7 @@
 
 本文件同時作為 EPIC #63 下三個來源實作任務（Story 2：Claude Code、Story 3：agy、Story 4：Codex）的共同驗收條件。任何涉及用量讀取的 Pull Request 在 code review 時，必須逐項勾選本文末尾的「共同驗收清單」，未通過者不得合併。
 
-> **本機實測重要發現（待討論）**：截至 2026-12-10 在 Mac 本機檢查，Claude Code 的 `~/.claude.json` 中並不存在 `cachedUsageUtilization`，`~/.claude/` 下亦不存在 `statusline.jsonl`。因此 Claude Code 的 5 小時與週已用百分比目前尚無免憑證的本機檔案來源，已標記為「待討論」項目，實作前須另行確認方案，不得自行讀取 OAuth token 或系統鑰匙圈（macOS Keychain）。
+> **本機實測與決議（#69）**：截至 2026-12-10 在 Mac 本機檢查，Claude Code 的 `~/.claude.json` 中並不存在 `cachedUsageUtilization`，`~/.claude/` 下亦不存在 `statusline.jsonl`。經確認採用免憑證的 statusline 包裝腳本方案（對應 Issue #69）：Claude Code v2.1.80 起在 statusline 指令的 stdin JSON 提供 `rate_limits.five_hour` 與 `rate_limits.seven_day`（含 `used_percentage` 與 `resets_at`）；須經使用者明確同意後，才備份 `~/.claude/settings.json` 並將 `statusLine.command` 改為固定位於 `~/Library/Application Support/IdleVillager/` 的包裝腳本，由腳本只寫入額度快照檔並原樣轉發原 statusLine 指令，全程不讀取 OAuth token 或系統鑰匙圈（macOS Keychain）。
 
 ---
 
@@ -35,8 +35,9 @@
 | 來源 | 允許讀取的檔案或指令 | 允許解析的欄位 | 5h／週 % 取得方式 |
 | --- | --- | --- | --- |
 | Claude Code | `~/.claude/projects/<project>/*.jsonl` | `timestamp`、`sessionId`（或 `session_id`）、`message.model`、`message.usage` | 本機檔案僅供統計 token，不含 5h／週 % |
-| Claude Code | `~/.claude.json`（僅在目標鍵存在時） | `cachedUsageUtilization` | 待討論（本機實測目前無此鍵） |
-| Claude Code | `statusline.jsonl`（僅在檔案存在時） | 用量快照欄位（5h／週 %、重設時間） | 待討論（本機實測目前無此檔） |
+| Claude Code | `~/Library/Application Support/IdleVillager/claude-usage-snapshot.json`（由使用者同意啟用的包裝腳本寫入） | `updated_at`、`five_hour`（`used_percentage`、`resets_at`）、`seven_day`（`used_percentage`、`resets_at`） | 經 statusline 包裝腳本自 Claude Code stdin 的 `rate_limits` 取得，不碰憑證 |
+| Claude Code | `~/.claude/settings.json`（僅偵測與經使用者同意後啟用／還原） | 僅 `statusLine` 欄位（啟用時先備份原檔並保留其餘所有欄位） | 用於偵測既有 `statusLine`、掛載與還原包裝腳本 |
+| Claude Code | `~/.claude.json`（僅在目標鍵存在時） | `cachedUsageUtilization` | 本機實測目前無此鍵，暫不使用 |
 | agy | Subprocess：`agy usage --json` | `status`、`command.data.groups[].name`、`command.data.groups[].description`、`command.data.groups[].buckets[]` | 由 `remaining_fraction` 換算為已用百分比 |
 | Codex | `~/.codex/sessions/**/rollout-*.jsonl` | 僅 `payload.type == "token_count"` 事件的 `timestamp` 與 token／額度用量欄位 | 優先改由 `codex app-server` 取得 |
 | Codex | Subprocess：`codex app-server` | Codex 自行帶憑證回傳的額度與重設時間欄位 | 優先方案，App 不讀 `~/.codex/auth.json` |
@@ -52,10 +53,11 @@
      - `message.usage`：實測包含 `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`、`cache_creation.ephemeral_5m_input_tokens`、`cache_creation.ephemeral_1h_input_tokens`、`output_tokens_details.thinking_tokens`。
    - 嚴禁使用會把整行原始字串寫入錯誤日誌的除錯方式。當某一行 JSON 解析失敗時，只可記錄檔案雜湊或行號與錯誤型別，不可輸出該行內容。
 
-2. **設定快取與狀態列檔案（`~/.claude.json`、`statusline.jsonl`）**
-   - 若 `~/.claude.json` 存在 `cachedUsageUtilization` 鍵，僅允許讀取該鍵的值，不得讀取同一檔案中的其他設定、帳號或快取欄位。
-   - 若本機存在 `statusline.jsonl`，僅允許讀取其中的用量快照欄位（5 小時百分比、週百分比、重設時間與時間戳記）。
-   - **本機實測結果**：2026-12-10 檢查本機 `~/.claude.json` 並未發現 `cachedUsageUtilization`（亦無 `five_hour` 或 `seven_day` 鍵）；`~/.claude/` 下亦未發現 `statusline.jsonl`。同目錄的 `stats-cache.json` 僅記錄歷史累計統計（`dailyActivity`、`dailyModelTokens`、`modelUsage` 等），不含 5 小時與週額度百分比。
+2. **Statusline 額度快照檔與 `settings.json` 的 `statusLine` 欄位（Issue #69）**
+   - **快照檔（`~/Library/Application Support/IdleVillager/claude-usage-snapshot.json`）**：由固定放置於 Application Support 的包裝腳本（`claude-statusline-wrapper.sh`）以原子寫入產生。包裝腳本讀取 Claude Code 傳入 statusline 的 stdin JSON 時，只允許擷取 `rate_limits.five_hour` 與 `rate_limits.seven_day` 內的 `used_percentage`（0–100）與 `resets_at`（Unix 秒），加上寫入時間 `updated_at` 存成快照檔，**嚴禁記錄 stdin 的其他任何欄位**（例如工作目錄、模型對話、成本或帳號識別碼）。
+   - **`~/.claude/settings.json`**：安裝與建置階段（`distribution/make-app.sh`）只做唯讀偵測，絕不修改此檔。唯有在 App 首次啟動或「設定 → 用量」經使用者明確同意後，才先於 `~/Library/Application Support/IdleVillager/` 建立原檔備份，並僅更新 `statusLine.command` 指向包裝腳本，保留 `settings.json` 中其他所有欄位原樣；原本的 `statusLine` 設定記錄於同目錄的 `claude-statusline-config.json`，供包裝腳本原樣轉發 stdin，並供使用者隨時按「還原 Claude statusline」放回原設定（或移除）。
+   - **過期與重置處理**：快照檔不存在時 `quotaStatus` 為 `Unknown` 並提示可在設定啟用；已過 `resets_at` 的視窗視為無資料；超過過期門檻未更新時標為過期並清空額度數值，不顯示舊數字。
+   - **歷史觀察（`~/.claude.json`）**：2026-12-10 檢查本機 `~/.claude.json` 並未發現 `cachedUsageUtilization`（亦無 `five_hour` 或 `seven_day` 鍵）；同目錄的 `stats-cache.json` 僅記錄歷史累計統計，不含 5 小時與週額度百分比。
 
 ### 2. agy（Antigravity CLI）
 
@@ -106,12 +108,8 @@
 
 根據本機實測結果，以下兩個項目目前尚未確認免憑證的 5 小時與週已用百分比來源，列為待討論事項，須在 Story 2 與 Story 4 實作前由專案維護者決定：
 
-1. **Claude Code 的 5 小時與週已用百分比來源（待討論）**
-   - **現況**：本機 `~/.claude.json` 中不存在 `cachedUsageUtilization`，`~/.claude/` 下亦無 `statusline.jsonl`。僅憑 `~/.claude/projects/**/*.jsonl` 只能計算今日 token 數，無法得知帳號層級的 5 小時與週已用百分比。
-   - **待決定方向**：
-     - 選項 A：在第一版中，Claude Code 的 5 小時與週已用百分比若無本機快照檔就顯示 `Unknown`（僅顯示今日 token），不碰任何憑證。
-     - 選項 B：約定一份不含憑證的本機用量快照檔格式（例如由使用者既有的 statusline 腳本寫入 `statusline.jsonl`），由 `IdleVillager` 唯讀該檔案。
-     - 選項 C：評估是否允許透過其他官方免讀 token 的本機 CLI 輸出取得；若必須讀取 OAuth token 才能呼叫 API，則須另行安全審查與使用者明確授權，不得於未定案前實作。
+1. **Claude Code 的 5 小時與週已用百分比來源（已定案，見 #69）**
+   - **決議**：採用免憑證的本機 statusline 包裝腳本方案。包裝腳本固定放在 `~/Library/Application Support/IdleVillager/claude-statusline-wrapper.sh`，經使用者在 App 內明確同意後備份 `~/.claude/settings.json` 並僅修改 `statusLine.command`，只將 `rate_limits` 的 `used_percentage` 與 `resets_at` 加上寫入時間存成同目錄快照檔，再把同一份 stdin 原樣交給使用者原本的 `statusLine` 指令；設定頁提供隨時還原按鈕。全程不讀取任何憑證或對話內容。
 
 2. **Codex 的 `codex app-server` 額度欄位可用性（#75 已完成協定研究，尚未實作）**
    - **現況**：已於 #75 研究確認可透過 `codex app-server --stdio` 以 JSON-RPC 依序送出 `initialize`、`initialized`、`account/rateLimits/read` 取得額度，不需讀取 `~/.codex/auth.json`；需依 `windowDurationMins` 判斷 5 小時（`300`）或週（`10080`）窗口，並於解碼時略過 `accountId`。
@@ -126,7 +124,7 @@
 ### 讀取範圍檢查
 
 - [ ] **Claude Code**：讀取 `~/.claude/projects/**/*.jsonl` 時，解碼模型（`Decodable`）僅定義 `timestamp`、`sessionId`／`session_id`、`message.model` 與 `message.usage` 內允許的數值欄位，未定義任何 `content`、`prompt`、`toolUseResult` 等欄位。
-- [ ] **Claude Code**：若讀取 `~/.claude.json`，僅存取 `cachedUsageUtilization`；若讀取 `statusline.jsonl`，僅存取用量快照欄位；檔案或鍵不存在時回傳 `Unknown`，不拋出未處理錯誤，也不改讀其他檔案。
+- [ ] **Claude Code**：讀取 `~/Library/Application Support/IdleVillager/claude-usage-snapshot.json` 時，解碼模型僅定義 `updated_at`、`five_hour`（`used_percentage`、`resets_at`）與 `seven_day`（`used_percentage`、`resets_at`）；包裝腳本不得記錄 stdin 的其他欄位；修改 `~/.claude/settings.json` 前須先經使用者同意並備份原檔，只改動 `statusLine` 並保留其他所有欄位。
 - [ ] **agy**：僅透過 subprocess 執行 `agy usage --json`，且只解析 `status` 與 `command.data.groups[].buckets[]` 內的允許欄位；未保留 `conversation_id` 與 `response` 原文，也未讀取任何憑證檔。
 - [ ] **agy**：`remaining_fraction` 進入 `IdleVillagerCore` 即轉換為「已用百分比」，`reset_time` 缺漏時妥善處理為無倒數／`Unknown`。
 - [ ] **Codex**：讀取 `~/.codex/sessions/**/rollout-*.jsonl` 時，僅處理 `payload.type == "token_count"` 事件，其餘事件完全略過。

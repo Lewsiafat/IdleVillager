@@ -1,13 +1,13 @@
 import Foundation
 import IdleVillagerCore
 
-/// 讀取本機 `~/.claude/projects/**/*.jsonl` 並計算 Claude Code 今日 token 與每 Session token 的 `UsageProvider`。
+/// 讀取本機 `~/.claude/projects/**/*.jsonl` 與 statusline 快照檔的 `UsageProvider`。
 ///
 /// 實作邊界與隱私規範：
-/// - 僅讀取 `projectsDirectory` 下的 `.jsonl` 檔，並交由 `ClaudeUsageParser` 以白名單解碼用量欄位。
+/// - 僅讀取 `projectsDirectory` 下的 `.jsonl` 檔（白名單解碼 token）與 `statusLinePaths.snapshotURL`
+///   （白名單解碼 `updated_at`、`five_hour`、`seven_day` 的已用百分比與重置時間）。
 /// - 絕不讀取對話內容、Prompt、API Key、OAuth token、`~/.claude.json` 或鑰匙圈。
 /// - 內建以檔案修改時間過濾與位元組位移增量快取，避免在大量歷史紀錄檔下每次全量重讀。
-/// - 本階段不含 5 小時與週額度百分比，`fiveHour` 與 `weekly` 一律為 `nil` 並附上 Unknown 原因。
 actor ClaudeUsageProvider: UsageProvider {
     nonisolated let providerID: UsageProviderID = .claude
 
@@ -29,6 +29,8 @@ actor ClaudeUsageProvider: UsageProvider {
     }
 
     private let projectsDirectory: URL
+    private let statusLinePaths: ClaudeStatusLinePaths
+    private let quotaStaleThreshold: TimeInterval
     private let calendar: Calendar
     private let now: @Sendable () -> Date
 
@@ -39,14 +41,20 @@ actor ClaudeUsageProvider: UsageProvider {
     ///
     /// - Parameters:
     ///   - projectsDirectory: JSONL 紀錄根目錄，預設為 `~/.claude/projects`。
+    ///   - statusLinePaths: statusline 包裝腳本與快照檔路徑，預設為 `~/Library/Application Support/IdleVillager/`。
+    ///   - quotaStaleThreshold: statusline 快照過期門檻（秒），預設為 30 分鐘。
     ///   - calendar: 判定「今日」邊界使用的日曆，預設為系統目前時區（`.current`）。
     ///   - now: 取得目前時間的閉包，供測試注入固定時間。
     init(
         projectsDirectory: URL = ClaudeUsageProvider.defaultProjectsDirectory,
+        statusLinePaths: ClaudeStatusLinePaths = .default,
+        quotaStaleThreshold: TimeInterval = ClaudeStatusLineSnapshotParser.defaultStaleThreshold,
         calendar: Calendar = .current,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.projectsDirectory = projectsDirectory
+        self.statusLinePaths = statusLinePaths
+        self.quotaStaleThreshold = quotaStaleThreshold
         self.calendar = calendar
         self.now = now
     }
@@ -56,6 +64,12 @@ actor ClaudeUsageProvider: UsageProvider {
         let dayStart = calendar.startOfDay(for: currentTime)
         pruneCacheIfDayChanged(newDayStart: dayStart)
 
+        let quotaResult = ClaudeStatusLineSnapshotParser.loadAndEvaluate(
+            paths: statusLinePaths,
+            now: currentTime,
+            staleThreshold: quotaStaleThreshold
+        )
+
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: projectsDirectory.path, isDirectory: &isDirectory),
@@ -63,10 +77,16 @@ actor ClaudeUsageProvider: UsageProvider {
         else {
             cache.removeAll()
             return [
-                UsageSnapshot.unknown(
+                UsageSnapshot(
                     provider: .claude,
-                    reason: ClaudeUsageParser.projectsDirectoryNotFoundReason,
-                    updatedAt: currentTime
+                    modelGroup: nil,
+                    fiveHour: quotaResult.fiveHour,
+                    weekly: quotaResult.weekly,
+                    todayTokens: nil,
+                    sessionTokens: [:],
+                    updatedAt: currentTime,
+                    quotaStatus: quotaResult.quotaStatus,
+                    tokenStatus: .unknown(reason: ClaudeUsageParser.projectsDirectoryNotFoundReason)
                 ),
             ]
         }
@@ -101,7 +121,13 @@ actor ClaudeUsageProvider: UsageProvider {
             calendar: calendar
         )
 
-        return [ClaudeUsageParser.makeSnapshot(from: summary, updatedAt: currentTime)]
+        return [
+            ClaudeUsageParser.makeSnapshot(
+                from: summary,
+                updatedAt: currentTime,
+                quotaResult: quotaResult
+            ),
+        ]
     }
 
     private struct CandidateFile {

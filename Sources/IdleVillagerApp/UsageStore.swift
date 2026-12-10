@@ -2,6 +2,11 @@ import Foundation
 import Observation
 import IdleVillagerCore
 
+extension Notification.Name {
+    /// 使用者在首次啟動提示或設定頁啟用／還原 Claude statusline 後發送，通知 `UsageStore` 立即重新收集用量。
+    static let claudeStatusLineDidChange = Notification.Name("IdleVillager.claudeStatusLineDidChange")
+}
+
 /// App 層的用量輪詢排程器與狀態容器。
 ///
 /// 依照 `AppSettings` 的用量總開關、各來源開關與更新間隔（預設 5 分鐘，允許 1–15 分鐘），
@@ -16,6 +21,7 @@ final class UsageStore {
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
+    @ObservationIgnored private var statusLineObserver: NSObjectProtocol?
     @ObservationIgnored private var isObservingSettings = false
 
     init(
@@ -51,6 +57,7 @@ final class UsageStore {
     /// 啟動背景輪詢與設定變更監聽。
     func start() {
         observeSettingsIfNeeded()
+        observeStatusLineChangesIfNeeded()
         restartPolling()
     }
 
@@ -58,6 +65,10 @@ final class UsageStore {
     func stop() {
         pollingTask?.cancel()
         pollingTask = nil
+        if let observer = statusLineObserver {
+            NotificationCenter.default.removeObserver(observer)
+            statusLineObserver = nil
+        }
     }
 
     /// 立即向所有已啟用的來源收集一次用量。
@@ -120,6 +131,19 @@ final class UsageStore {
         guard !isObservingSettings else { return }
         isObservingSettings = true
         registerSettingsObservation()
+    }
+
+    private func observeStatusLineChangesIfNeeded() {
+        guard statusLineObserver == nil else { return }
+        statusLineObserver = NotificationCenter.default.addObserver(
+            forName: .claudeStatusLineDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.refreshNow()
+            }
+        }
     }
 
     private func resolveActiveProviders(for enabled: Set<UsageProviderID>) -> [any UsageProvider] {

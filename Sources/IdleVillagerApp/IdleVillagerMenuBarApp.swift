@@ -45,6 +45,13 @@ struct IdleVillagerMenuBarApp: App {
         ))
         Task { await store.start() }
         usageStore.start()
+        if !isDemo,
+           ProcessInfo.processInfo.environment["IDLEVILLAGER_SKIP_STATUSLINE_PROMPT"] != "1"
+        {
+            Task { @MainActor in
+                ClaudeStatusLineConsentWindowController.shared.presentIfNeeded(settings: settings)
+            }
+        }
         // 沒有事件時也要讓久未更新的 Session 與用量轉為過期，定期重新評估。
         Task {
             while !Task.isCancelled {
