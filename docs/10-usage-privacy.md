@@ -39,8 +39,7 @@
 | Claude Code | `~/.claude/settings.json`（僅偵測與經使用者同意後啟用／還原） | 僅 `statusLine` 欄位（啟用時先備份原檔並保留其餘所有欄位） | 用於偵測既有 `statusLine`、掛載與還原包裝腳本 |
 | Claude Code | `~/.claude.json`（僅在目標鍵存在時） | `cachedUsageUtilization` | 本機實測目前無此鍵，暫不使用 |
 | agy | Subprocess：`agy usage --json` | `status`、`command.data.groups[].name`、`command.data.groups[].description`、`command.data.groups[].buckets[]` | 由 `remaining_fraction` 換算為已用百分比 |
-| Codex | `~/.codex/sessions/**/rollout-*.jsonl` | 僅 `payload.type == "token_count"` 事件的 `timestamp` 與 token／額度用量欄位 | 優先改由 `codex app-server` 取得 |
-| Codex | Subprocess：`codex app-server` | Codex 自行帶憑證回傳的額度與重設時間欄位 | 優先方案，App 不讀 `~/.codex/auth.json` |
+| Codex | `~/.codex/sessions/**/rollout-*.jsonl` | 僅 `payload.type == "token_count"` 事件的 `timestamp`、`info` 的 token 欄位，以及 `rate_limits.primary`／`rate_limits.secondary` 的 `used_percent`、`window_minutes`、`resets_at` | 額度直接取自 rollout，不需 `codex app-server`，App 不讀 `~/.codex/auth.json` |
 
 ### 1. Claude Code
 
@@ -79,8 +78,10 @@
    - 僅允許解析 `payload.type == "token_count"` 的事件，取得其中的時間戳記與 token 計數、額度相關數值。
    - Rollout 檔內含完整使用者輸入與代理輸出，所有非 `token_count` 事件必須在讀取當下直接略過，不得寫入記憶體快取、snapshot 或日誌。
    - **本機實測備註**：本機 `~/.codex/sessions/` 目前僅有一份 2025 年 6 月的舊版 rollout 檔，內容未含 `token_count` 事件。在 Story 4 開始實作前，須於新版 `codex-cli`（本機已安裝 `0.155.1`）產生新的工作階段後，實測確認 `token_count` 事件的實際欄位名稱，且實測時不得記錄對話內容。
-2. **5 小時與週額度百分比來源（`codex app-server`，見 #75，尚未實作）**
-   - 優先透過 `codex app-server` 取得 5 小時與週已用百分比，讓 Codex 程序自行使用其內部憑證，由 `IdleVillager` 只接收額度數據。
+2. **額度百分比來源（#75，已實作：讀 rollout 的 `rate_limits`）**
+   - 2026-12-10 以 `codex-cli` 0.175.0 實測：每筆 `token_count` 事件都附帶 `rate_limits`，`primary`／`secondary` 各含 `used_percent`、`window_minutes`、`resets_at`。App 取所有 rollout 中最新一筆，依 `window_minutes` 對應：`300` 為 5 小時、`10080` 為週、`43200` 為 30 天（free 方案），其他長度略過；已過 `resets_at` 的窗口不顯示舊數字。
+   - 白名單解碼只讀上述三個欄位，`plan_type`、`limit_id`、`credits`、帳號相關欄位一律略過；格式異常時只放棄額度，不影響 token 統計。
+   - 以下 `codex app-server` 研究保留作為備案，目前不使用。
    - **#75 研究結論（尚未實作）**：可啟動 `codex app-server --stdio` 並以 JSON-RPC 依序呼叫 `initialize`、`initialized` 與 `account/rateLimits/read` 取得額度資訊，不需讀取 `~/.codex/auth.json`。解析回應時須依 `windowDurationMins` 判斷窗口種類（`300` 為 5 小時窗口、`10080` 為週窗口），並在白名單解碼階段明確略過 `accountId` 等帳號識別欄位。在 #75 實作完成前，Codex 的 5 小時與週額度百分比維持為 `Unknown`（不影響今日 token 顯示）。
    - **嚴禁 `IdleVillager` 開啟或讀取 `~/.codex/auth.json`**。本次審查亦完全未開啟該檔案。
 
@@ -111,9 +112,9 @@
 1. **Claude Code 的 5 小時與週已用百分比來源（已定案，見 #69）**
    - **決議**：採用免憑證的本機 statusline 包裝腳本方案。包裝腳本固定放在 `~/Library/Application Support/IdleVillager/claude-statusline-wrapper.sh`，經使用者在 App 內明確同意後備份 `~/.claude/settings.json` 並僅修改 `statusLine.command`，只將 `rate_limits` 的 `used_percentage` 與 `resets_at` 加上寫入時間存成同目錄快照檔，再把同一份 stdin 原樣交給使用者原本的 `statusLine` 指令；設定頁提供隨時還原按鈕。全程不讀取任何憑證或對話內容。
 
-2. **Codex 的 `codex app-server` 額度欄位可用性（#75 已完成協定研究，尚未實作）**
+2. **Codex 的額度來源（#75 已實作，改讀 rollout 的 `rate_limits`；`codex app-server` 為備案）**
    - **現況**：已於 #75 研究確認可透過 `codex app-server --stdio` 以 JSON-RPC 依序送出 `initialize`、`initialized`、`account/rateLimits/read` 取得額度，不需讀取 `~/.codex/auth.json`；需依 `windowDurationMins` 判斷 5 小時（`300`）或週（`10080`）窗口，並於解碼時略過 `accountId`。
-   - **後續方向**：#75 尚未實作；在此之前 Codex 僅顯示 rollout 檔的今日 token 統計，5 小時與週額度顯示 `Unknown`，全程不存取 `~/.codex/auth.json`。
+   - **決議**：rollout 的 `token_count` 事件已附帶 `rate_limits`，直接解析即可，不需啟動 `codex app-server`；全程不存取 `~/.codex/auth.json`。
 
 ---
 
@@ -128,7 +129,7 @@
 - [ ] **agy**：僅透過 subprocess 執行 `agy usage --json`，且只解析 `status` 與 `command.data.groups[].buckets[]` 內的允許欄位；未保留 `conversation_id` 與 `response` 原文，也未讀取任何憑證檔。
 - [ ] **agy**：`remaining_fraction` 進入 `IdleVillagerCore` 即轉換為「已用百分比」，`reset_time` 缺漏時妥善處理為無倒數／`Unknown`。
 - [ ] **Codex**：讀取 `~/.codex/sessions/**/rollout-*.jsonl` 時，僅處理 `payload.type == "token_count"` 事件，其餘事件完全略過。
-- [ ] **Codex**：取得 5 小時與週已用百分比優先使用 `codex app-server`，程式碼中完全沒有出現存取 `~/.codex/auth.json` 的路徑或邏輯。
+- [ ] **Codex**：額度只從 `token_count.rate_limits` 白名單解碼 `used_percent`、`window_minutes`、`resets_at`，程式碼中完全沒有出現存取 `~/.codex/auth.json` 的路徑或邏輯。
 
 ### 隱私與防外洩檢查
 

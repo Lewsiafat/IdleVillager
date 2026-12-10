@@ -112,6 +112,7 @@
 "usage.section.title" = "用量";
 "usage.window.fiveHour" = "5h {percent}%";
 "usage.window.weekly" = "週 {percent}%";
+"usage.window.monthly" = "30 天 {percent}%";
 "usage.quotaUnknown" = "額度未知";
 "usage.quotaUnknown.withReason" = "額度未知：{reason}";
 "usage.unknown" = "用量未知";
@@ -133,11 +134,13 @@
 "usage.agy.tokensNotSupported" = "agy 不提供 token 統計";
 "usage.codex.noSessionLogs" = "找不到 Codex 工作階段紀錄檔";
 "usage.codex.noTokenCountEvents" = "Codex 紀錄檔中沒有 token_count 事件";
-"usage.codex.quotaNotIntegrated" = "尚未整合 5 小時／週額度百分比";
+"usage.codex.quotaNotIntegrated" = "Codex 紀錄中尚無額度資訊";
 "usage.reset.fiveHour" = "5h 重置 {countdown}";
 "usage.reset.fiveHour.soon" = "5h 即將重置";
 "usage.reset.weekly" = "週重置 {date}";
 "usage.reset.weekly.soon" = "週即將重置";
+"usage.reset.monthly" = "30 天重置 {date}";
+"usage.reset.monthly.soon" = "30 天即將重置";
 "usage.todayTokens" = "今日：{tokens} tokens";
 "usage.empty.noData" = "用量未知 — 尚未取得用量資料。";
 "usage.empty.allDisabled" = "所有用量來源皆已在設定中關閉。";
