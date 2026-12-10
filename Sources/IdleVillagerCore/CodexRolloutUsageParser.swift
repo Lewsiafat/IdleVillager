@@ -10,17 +10,67 @@ public struct CodexRolloutSessionUsage: Hashable, Sendable {
     public var hasTokenCountEvents: Bool
     /// Timestamp of the latest valid `token_count` event in the rollout, if any.
     public var latestEventTimestamp: Date?
+    /// Latest `rate_limits` seen in this rollout (any date), with the event timestamp.
+    public var latestRateLimits: CodexRateLimits?
 
     public init(
         sessionID: String,
         todayTokens: TokenUsage? = nil,
         hasTokenCountEvents: Bool = false,
-        latestEventTimestamp: Date? = nil
+        latestEventTimestamp: Date? = nil,
+        latestRateLimits: CodexRateLimits? = nil
     ) {
         self.sessionID = sessionID
         self.todayTokens = todayTokens
         self.hasTokenCountEvents = hasTokenCountEvents
         self.latestEventTimestamp = latestEventTimestamp
+        self.latestRateLimits = latestRateLimits
+    }
+}
+
+/// Quota windows reported by Codex in `token_count.rate_limits` (`primary` / `secondary`).
+/// Only `used_percent`, `window_minutes` and `resets_at` are decoded; account and plan fields are ignored.
+public struct CodexRateLimits: Hashable, Sendable {
+    public struct Window: Hashable, Sendable {
+        public var usedPercent: Double
+        public var windowMinutes: Int
+        public var resetsAt: Date?
+
+        public init(usedPercent: Double, windowMinutes: Int, resetsAt: Date?) {
+            self.usedPercent = usedPercent
+            self.windowMinutes = windowMinutes
+            self.resetsAt = resetsAt
+        }
+    }
+
+    public static let fiveHourMinutes = 300
+    public static let weeklyMinutes = 10_080
+    public static let monthlyMinutes = 43_200
+
+    public var observedAt: Date
+    public var windows: [Window]
+
+    public init(observedAt: Date, windows: [Window]) {
+        self.observedAt = observedAt
+        self.windows = windows
+    }
+
+    /// Maps windows by duration. Unknown durations are ignored; windows whose reset time has passed
+    /// are dropped because the reported percentage no longer applies.
+    func quotaWindows(at now: Date) -> (fiveHour: QuotaWindow?, weekly: QuotaWindow?, monthly: QuotaWindow?) {
+        var result: (fiveHour: QuotaWindow?, weekly: QuotaWindow?, monthly: QuotaWindow?) = (nil, nil, nil)
+        for window in windows {
+            if let resetsAt = window.resetsAt, resetsAt <= now { continue }
+            guard let percent = UsagePercent(used: window.usedPercent) else { continue }
+            let quota = QuotaWindow(usedPercent: percent, resetsAt: window.resetsAt)
+            switch window.windowMinutes {
+            case Self.fiveHourMinutes: result.fiveHour = quota
+            case Self.weeklyMinutes: result.weekly = quota
+            case Self.monthlyMinutes: result.monthly = quota
+            default: continue
+            }
+        }
+        return result
     }
 }
 
@@ -72,6 +122,7 @@ public enum CodexRolloutUsageParser {
         var latestTodayTotal: (timestamp: Date, usage: RawTokenCount)?
         var fallbackTodayLastSum = RawTokenCount.zero
         var hasTodayEvent = false
+        var latestRateLimits: CodexRateLimits?
 
         var lineStart = data.startIndex
         while lineStart < data.endIndex {
@@ -89,6 +140,17 @@ public enum CodexRolloutUsageParser {
                !candidateID.isEmpty
             {
                 resolvedSessionID = candidateID
+            }
+
+            if let raw = line.rateLimits,
+               let timestampString = line.timestamp,
+               let timestamp = parseISO8601Timestamp(timestampString),
+               latestRateLimits.map({ timestamp >= $0.observedAt }) ?? true
+            {
+                let windows = [raw.primary, raw.secondary].compactMap { $0?.window }
+                if !windows.isEmpty {
+                    latestRateLimits = CodexRateLimits(observedAt: timestamp, windows: windows)
+                }
             }
 
             guard let info = line.tokenUsageInfo,
@@ -156,14 +218,16 @@ public enum CodexRolloutUsageParser {
             sessionID: sessionID,
             todayTokens: todayTokens,
             hasTokenCountEvents: hasTokenCountEvents,
-            latestEventTimestamp: latestEventTimestamp
+            latestEventTimestamp: latestEventTimestamp,
+            latestRateLimits: latestRateLimits
         )
     }
 
     /// Aggregates parsed rollout sessions into a single Codex `UsageSnapshot`.
     ///
-    /// `fiveHour` and `weekly` are always `nil` until #75 integrates `codex app-server`,
-    /// and `status` carries an explicit `.unknown(reason:)` explanation.
+    /// Quota windows come from the latest `token_count.rate_limits` across all rollouts, mapped by
+    /// `window_minutes` (300 = 5h, 10080 = weekly, 43200 = 30 days). Without any usable window,
+    /// `quotaStatus` is `.unknown(reason:)`.
     public static func buildSnapshot(
         from sessions: [CodexRolloutSessionUsage],
         hasRolloutFiles: Bool,
@@ -199,15 +263,20 @@ public enum CodexRolloutUsageParser {
             }
         }
 
+        let latestLimits = sessions.compactMap(\.latestRateLimits).max { $0.observedAt < $1.observedAt }
+        let windows = latestLimits?.quotaWindows(at: updatedAt)
+        let hasQuota = windows.map { $0.fiveHour != nil || $0.weekly != nil || $0.monthly != nil } ?? false
+
         return UsageSnapshot(
             provider: .codex,
             modelGroup: nil,
-            fiveHour: nil,
-            weekly: nil,
+            fiveHour: windows?.fiveHour,
+            weekly: windows?.weekly,
+            monthly: windows?.monthly,
             todayTokens: totalToday,
             sessionTokens: sessionTokens,
             updatedAt: updatedAt,
-            quotaStatus: .unknown(reason: quotaNotIntegratedReason),
+            quotaStatus: hasQuota ? .ok : .unknown(reason: quotaNotIntegratedReason),
             tokenStatus: .ok
         )
     }
@@ -278,6 +347,7 @@ private struct RawRolloutLine: Decodable {
     let timestamp: String?
     let sessionID: String?
     let tokenUsageInfo: RawTokenUsageInfo?
+    let rateLimits: RawRateLimits?
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -289,18 +359,22 @@ private struct RawRolloutLine: Decodable {
             let meta = try container.decodeIfPresent(RawSessionMetaPayload.self, forKey: .payload)
             self.sessionID = meta?.id
             self.tokenUsageInfo = nil
+            self.rateLimits = nil
         case "event_msg":
             let event = try container.decodeIfPresent(RawEventMsgPayload.self, forKey: .payload)
             self.sessionID = nil
             if event?.type == "token_count" {
                 self.tokenUsageInfo = event?.info
+                self.rateLimits = event?.rateLimits
             } else {
                 self.tokenUsageInfo = nil
+                self.rateLimits = nil
             }
         default:
             // Do not decode payload for response_item, compacted, turn_context, etc.
             self.sessionID = nil
             self.tokenUsageInfo = nil
+            self.rateLimits = nil
         }
     }
 }
@@ -310,8 +384,50 @@ private struct RawSessionMetaPayload: Decodable {
 }
 
 private struct RawEventMsgPayload: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case type
+        case info
+        case rateLimits = "rate_limits"
+    }
+
     let type: String?
     let info: RawTokenUsageInfo?
+    let rateLimits: RawRateLimits?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.type = try container.decodeIfPresent(String.self, forKey: .type)
+        self.info = try container.decodeIfPresent(RawTokenUsageInfo.self, forKey: .info)
+        // 格式異常的 rate_limits 不能讓整行的 token 統計失效。
+        self.rateLimits = try? container.decodeIfPresent(RawRateLimits.self, forKey: .rateLimits)
+    }
+}
+
+/// Whitelist decoder for `rate_limits`: only `primary` / `secondary` windows; plan and account fields are skipped.
+private struct RawRateLimits: Decodable {
+    let primary: RawRateLimitWindow?
+    let secondary: RawRateLimitWindow?
+}
+
+private struct RawRateLimitWindow: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case usedPercent = "used_percent"
+        case windowMinutes = "window_minutes"
+        case resetsAt = "resets_at"
+    }
+
+    let usedPercent: Double?
+    let windowMinutes: Int?
+    let resetsAt: Double?
+
+    var window: CodexRateLimits.Window? {
+        guard let usedPercent, let windowMinutes else { return nil }
+        return CodexRateLimits.Window(
+            usedPercent: usedPercent,
+            windowMinutes: windowMinutes,
+            resetsAt: resetsAt.map { Date(timeIntervalSince1970: $0) }
+        )
+    }
 }
 
 private struct RawTokenUsageInfo: Decodable {

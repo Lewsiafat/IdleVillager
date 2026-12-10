@@ -164,6 +164,8 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
     public var fiveHour: QuotaWindow?
     /// 週窗口用量與重置時間；無資料時為 nil。
     public var weekly: QuotaWindow?
+    /// 30 天窗口用量與重置時間（例如 Codex free 方案）；無資料時為 nil。
+    public var monthly: QuotaWindow?
     /// 今日累計 token 數；不提供 token 統計的來源或無資料時為 nil。
     public var todayTokens: TokenUsage?
     /// 各 Session 的今日 token 小計（鍵為來源的 session ID）；沒有時為空字典。
@@ -193,6 +195,7 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
         modelGroup: String? = nil,
         fiveHour: QuotaWindow? = nil,
         weekly: QuotaWindow? = nil,
+        monthly: QuotaWindow? = nil,
         todayTokens: TokenUsage? = nil,
         sessionTokens: [String: TokenUsage] = [:],
         updatedAt: Date,
@@ -205,6 +208,7 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
             : modelGroup
         self.fiveHour = fiveHour
         self.weekly = weekly
+        self.monthly = monthly
         self.todayTokens = todayTokens
         self.sessionTokens = sessionTokens
         self.updatedAt = updatedAt

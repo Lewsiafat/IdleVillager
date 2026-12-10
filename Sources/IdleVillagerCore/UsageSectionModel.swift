@@ -290,8 +290,9 @@ public struct UsageSectionModel: Hashable, Sendable {
                 // 已用 0% 的視窗沒有資訊量，不顯示百分比、進度條與重置時間。
                 let fiveHourWindow = snapshot.fiveHour.flatMap { $0.usedPercent.rounded > 0 ? $0 : nil }
                 let weeklyWindow = snapshot.weekly.flatMap { $0.usedPercent.rounded > 0 ? $0 : nil }
-                let hasZeroOnlyQuota = fiveHourWindow == nil && weeklyWindow == nil
-                    && (snapshot.fiveHour != nil || snapshot.weekly != nil)
+                let monthlyWindow = snapshot.monthly.flatMap { $0.usedPercent.rounded > 0 ? $0 : nil }
+                let hasZeroOnlyQuota = fiveHourWindow == nil && weeklyWindow == nil && monthlyWindow == nil
+                    && (snapshot.fiveHour != nil || snapshot.weekly != nil || snapshot.monthly != nil)
                 if let fiveHour = fiveHourWindow {
                     let text = L10n.text(.usageWindowFiveHour, ["percent": String(fiveHour.usedPercent.rounded)])
                     quotaParts.append(text)
@@ -301,6 +302,11 @@ public struct UsageSectionModel: Hashable, Sendable {
                     let text = L10n.text(.usageWindowWeekly, ["percent": String(weekly.usedPercent.rounded)])
                     quotaParts.append(text)
                     quotaBars.append(QuotaBar(label: text, usedPercent: weekly.usedPercent.rounded))
+                }
+                if let monthly = monthlyWindow {
+                    let text = L10n.text(.usageWindowMonthly, ["percent": String(monthly.usedPercent.rounded)])
+                    quotaParts.append(text)
+                    quotaBars.append(QuotaBar(label: text, usedPercent: monthly.usedPercent.rounded))
                 }
                 if quotaParts.isEmpty && hasZeroOnlyQuota {
                     primaryText = staleSuffix.trimmingCharacters(in: .whitespaces)
@@ -325,6 +331,15 @@ public struct UsageSectionModel: Hashable, Sendable {
                         resetParts.append(L10n.text(.usageResetWeeklySoon))
                     } else {
                         resetParts.append(L10n.text(.usageResetWeekly, [
+                            "date": UsageFormatting.resetDateText(resetsAt, timeZone: timeZone),
+                        ]))
+                    }
+                }
+                if let monthly = monthlyWindow, let resetsAt = monthly.resetsAt {
+                    if monthly.isResetPassed(at: now) {
+                        resetParts.append(L10n.text(.usageResetMonthlySoon))
+                    } else {
+                        resetParts.append(L10n.text(.usageResetMonthly, [
                             "date": UsageFormatting.resetDateText(resetsAt, timeZone: timeZone),
                         ]))
                     }
@@ -366,7 +381,7 @@ public struct UsageSectionModel: Hashable, Sendable {
                 quotaBars: quotaBars
             )
             if case .ok = snapshot.quotaStatus {
-                let windows = [snapshot.fiveHour, snapshot.weekly].compactMap { $0 }
+                let windows = [snapshot.fiveHour, snapshot.weekly, snapshot.monthly].compactMap { $0 }
                 self.isAllZeroQuota = !windows.isEmpty && windows.allSatisfy { $0.usedPercent.rounded == 0 }
             }
         }

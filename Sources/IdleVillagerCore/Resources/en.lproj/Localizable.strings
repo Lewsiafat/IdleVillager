@@ -112,6 +112,7 @@
 "usage.section.title" = "Usage";
 "usage.window.fiveHour" = "5h {percent}%";
 "usage.window.weekly" = "wk {percent}%";
+"usage.window.monthly" = "30d {percent}%";
 "usage.quotaUnknown" = "Quota unknown";
 "usage.quotaUnknown.withReason" = "Quota unknown: {reason}";
 "usage.unknown" = "Usage unknown";
@@ -133,11 +134,13 @@
 "usage.agy.tokensNotSupported" = "agy does not report token counts";
 "usage.codex.noSessionLogs" = "No Codex session logs found";
 "usage.codex.noTokenCountEvents" = "No Codex token_count events found";
-"usage.codex.quotaNotIntegrated" = "5h/weekly quota not yet integrated";
+"usage.codex.quotaNotIntegrated" = "No quota info in Codex logs yet";
 "usage.reset.fiveHour" = "5h reset {countdown}";
 "usage.reset.fiveHour.soon" = "5h resetting soon";
 "usage.reset.weekly" = "wk reset {date}";
 "usage.reset.weekly.soon" = "wk resetting soon";
+"usage.reset.monthly" = "30d reset {date}";
+"usage.reset.monthly.soon" = "30d resetting soon";
 "usage.todayTokens" = "Today: {tokens} tokens";
 "usage.empty.noData" = "Usage unknown — no usage data available yet.";
 "usage.empty.allDisabled" = "All usage sources are turned off in Settings.";
