@@ -6,6 +6,7 @@ import IdleVillagerCore
 struct IdleVillagerMenuBarApp: App {
     @State private var store: SessionStore
     @State private var usageStore: UsageStore
+    @State private var usageSidePanel: UsageSidePanelController
     @State private var popoverLifecycle: PopoverLifecycle
     @State private var settings: AppSettings
 
@@ -40,6 +41,7 @@ struct IdleVillagerMenuBarApp: App {
             settings: settings
         )
         _usageStore = State(initialValue: usageStore)
+        _usageSidePanel = State(initialValue: UsageSidePanelController(usageStore: usageStore, settings: settings))
         _popoverLifecycle = State(initialValue: PopoverLifecycle(
             focusCoordinator: FocusCoordinator(store: store, adapter: adapter)
         ))
@@ -57,10 +59,11 @@ struct IdleVillagerMenuBarApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            // 在 View 內讀 store.snapshot 與 usageStore.snapshot 才會被 Observation 追蹤；在 Scene 層讀取時，Popover 開著期間不會重繪。
-            LiveSessionPopover(store: store, usageStore: usageStore)
+            // 在 View 內讀 store.snapshot 才會被 Observation 追蹤；在 Scene 層讀取時，Popover 開著期間不會重繪。
+            LiveSessionPopover(store: store)
                 .environment(popoverLifecycle)
                 .environment(settings)
+                .environment(usageSidePanel)
         } label: {
             LiveMenuBarLabel(store: store, usageStore: usageStore, settings: settings)
         }
@@ -80,11 +83,10 @@ struct IdleVillagerMenuBarApp: App {
 /// 介面語言改變時以 `.id` 重建整個 Popover：`L10n.text` 不受 SwiftUI 追蹤，不重建的話已畫出的文字會停在舊語言。
 struct LiveSessionPopover: View {
     let store: SessionStore
-    let usageStore: UsageStore
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        SessionPopoverView(snapshot: store.snapshot, usageSnapshot: usageStore.snapshot)
+        SessionPopoverView(snapshot: store.snapshot)
             .id(settings.language)
     }
 }

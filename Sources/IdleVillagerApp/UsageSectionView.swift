@@ -1,45 +1,63 @@
 import SwiftUI
 import IdleVillagerCore
 
-/// Popover 獨立用量區：完全渲染 Core 的 `UsageSectionModel`，不自行推論百分比、重置倒數或過期狀態。
+/// 獨立用量側邊面板內容：完全渲染 Core 的 `UsageSectionModel`，不自行推論百分比、重置倒數或過期狀態。
+///
+/// 面板可見時才啟動 10 秒週期的 `TimelineView`，隱藏時不持續重繪。
 struct UsageSectionView: View {
     let usageSnapshot: UsageAggregateSnapshot
+    var isVisible: Bool = true
+    var maxContentHeight: CGFloat = 560
+    @State private var listContentHeight: CGFloat?
     @Environment(AppSettings.self) private var settings
-    @Environment(\.popoverBackgroundStyle) private var backgroundStyle
 
     var body: some View {
-        // 每 10 秒重繪一次，讓「最後更新 x 分鐘前」與重置倒數保持準確。
-        TimelineView(.periodic(from: .now, by: 10)) { context in
-            let model = UsageSectionModel(
-                snapshot: usageSnapshot,
-                settings: settings,
-                now: context.date
-            )
-            if model.isVisible {
-                VStack(alignment: .leading, spacing: 6) {
-                    header(model, now: context.date)
-                    if let emptyStateText = model.emptyStateText {
-                        Text(emptyStateText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                    } else {
-                        VStack(alignment: .leading, spacing: 4) {
+        if isVisible {
+            // 每 10 秒重繪一次，讓「最後更新 x 分鐘前」與重置倒數保持準確。
+            TimelineView(.periodic(from: .now, by: 10)) { context in
+                panelContent(now: context.date)
+            }
+        } else {
+            panelContent(now: usageSnapshot.evaluatedAt)
+        }
+    }
+
+    @ViewBuilder
+    private func panelContent(now: Date) -> some View {
+        let model = UsageSectionModel(
+            snapshot: usageSnapshot,
+            settings: settings,
+            now: now
+        )
+        if model.isVisible {
+            VStack(alignment: .leading, spacing: 0) {
+                header(model, now: now)
+                Divider()
+                if let emptyStateText = model.emptyStateText {
+                    Text(emptyStateText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 20)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
                             ForEach(model.rows) { row in
                                 UsageRowView(row: row)
                             }
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 8)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { height in
+                            listContentHeight = height
+                        }
                     }
+                    .frame(height: listContentHeight.map { min($0, maxContentHeight) })
+                    .frame(maxHeight: maxContentHeight)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background {
-                    if let backing = backgroundStyle.workspaceCardBackingOpacity {
-                        Rectangle().fill(.background.opacity(backing * 0.5))
-                    }
-                }
-                Divider()
             }
         }
     }
@@ -51,13 +69,15 @@ struct UsageSectionView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(model.title)
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
             Spacer()
             Text(model.lastUpdatedText(now: now))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .help(model.lastUpdatedAt.map { $0.formatted(date: .abbreviated, time: .standard) } ?? "")
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -66,6 +86,7 @@ struct UsageSectionView: View {
 /// 用量區中的單一列（一個來源或模型群組）。
 private struct UsageRowView: View {
     let row: UsageSectionModel.Row
+    @Environment(\.popoverBackgroundStyle) private var backgroundStyle
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -93,11 +114,16 @@ private struct UsageRowView: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(.quaternary.opacity(0.6))
-        )
+        .padding(.vertical, 6)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            ZStack {
+                if let backing = backgroundStyle.workspaceCardBackingOpacity {
+                    shape.fill(.background.opacity(backing))
+                }
+                shape.fill(.quaternary)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityText)
     }
