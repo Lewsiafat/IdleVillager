@@ -1,0 +1,140 @@
+# 10 — 用量顯示隱私與安全審查規範
+
+## 結論摘要
+
+本文件規範 `IdleVillager` 顯示 AI Agent 目前用量（涵蓋 Claude Code、agy 與 Codex 三個來源）時的隱私邊界與安全審查標準。所有用量讀取器（Usage Reader）一律遵守「只讀用量欄位」原則：只讀取與顯示額度百分比（5 小時已用百分比、週已用百分比）、重設時間（reset time）與今日 token 數，絕不讀取、儲存、記錄或顯示對話內容、Prompt、指令全文、密碼、API Key 或 OAuth token。
+
+本文件同時作為 EPIC #63 下三個來源實作任務（Story 2：Claude Code、Story 3：agy、Story 4：Codex）的共同驗收條件。任何涉及用量讀取的 Pull Request 在 code review 時，必須逐項勾選本文末尾的「共同驗收清單」，未通過者不得合併。
+
+> **本機實測重要發現（待討論）**：截至 2026-12-10 在 Mac 本機檢查，Claude Code 的 `~/.claude.json` 中並不存在 `cachedUsageUtilization`，`~/.claude/` 下亦不存在 `statusline.jsonl`。因此 Claude Code 的 5 小時與週已用百分比目前尚無免憑證的本機檔案來源，已標記為「待討論」項目，實作前須另行確認方案，不得自行讀取 OAuth token 或系統鑰匙圈（macOS Keychain）。
+
+---
+
+## 適用範圍與背景
+
+本規範對應 GitHub Issue #66（EPIC #63「IdleVillager 顯示目前用量」第一波規格審查），並延續 `CLAUDE.md` 的硬性規則：
+
+- `IdleVillager` 僅在本機運作，無帳號系統與雲端同步。
+- 訊號不足、未登入或無可用資料時一律顯示 `Unknown`，不得顯示 `0%` 或沿用過期數字。
+- 選單列用量摘要預設關閉；第一版僅顯示 token 數與已用百分比，不顯示成本金額；輪詢更新間隔預設為 5 分鐘（可設定 1 至 15 分鐘）。
+
+### 專有名詞說明
+
+- **JSONL（JSON Lines）**：每一行都是一個獨立 JSON 物件的純文字檔案格式，常見於對話紀錄與事件日誌。
+- **Subprocess（子程序）**：由 `IdleVillager` 啟動外部指令列工具（例如 `agy` 或 `codex`）並讀取其標準輸出的執行方式。
+- **OAuth token**：代表使用者登入授權的存取憑證，可用來以使用者身分呼叫遠端 API，屬於高度敏感資料。
+- **Snapshot（快照）**：程式在記憶體或本機快取中保存的某個時間點資料複本。
+- **Rollout 檔**：Codex 執行工作階段時寫入本機的 JSONL 事件紀錄檔，內含對話與系統事件。
+
+---
+
+## 一、各來源允許讀取範圍
+
+以下表格僅列出三個來源允許接觸的檔案、指令與欄位名稱；各來源的本機實測觀察與實作邊界說明列於表格下方。
+
+| 來源 | 允許讀取的檔案或指令 | 允許解析的欄位 | 5h／週 % 取得方式 |
+| --- | --- | --- | --- |
+| Claude Code | `~/.claude/projects/<project>/*.jsonl` | `timestamp`、`sessionId`（或 `session_id`）、`message.model`、`message.usage` | 本機檔案僅供統計 token，不含 5h／週 % |
+| Claude Code | `~/.claude.json`（僅在目標鍵存在時） | `cachedUsageUtilization` | 待討論（本機實測目前無此鍵） |
+| Claude Code | `statusline.jsonl`（僅在檔案存在時） | 用量快照欄位（5h／週 %、重設時間） | 待討論（本機實測目前無此檔） |
+| agy | Subprocess：`agy usage --json` | `status`、`command.data.groups[].name`、`command.data.groups[].description`、`command.data.groups[].buckets[]` | 由 `remaining_fraction` 換算為已用百分比 |
+| Codex | `~/.codex/sessions/**/rollout-*.jsonl` | 僅 `payload.type == "token_count"` 事件的 `timestamp` 與 token／額度用量欄位 | 優先改由 `codex app-server` 取得 |
+| Codex | Subprocess：`codex app-server` | Codex 自行帶憑證回傳的額度與重設時間欄位 | 優先方案，App 不讀 `~/.codex/auth.json` |
+
+### 1. Claude Code
+
+1. **對話紀錄檔（`~/.claude/projects/**/*.jsonl`）**
+   - 本機實測確認該目錄包含大量 JSONL 檔案，每行除了用量資訊外，也包含 `content`、`message.content`、`lastPrompt`、`toolUseResult`、`wireToolInputs`、`cwd`、`gitBranch`、`accountUuid`、`organizationUuid` 等高敏感欄位。
+   - 讀取器在逐行解析時，只允許解碼下列最小欄位集合，其餘欄位必須在解碼階段直接忽略，不得進入資料模型：
+     - `timestamp`：用於判斷是否屬於今日用量。
+     - `sessionId`（或 `session_id`）：僅用於在必要時加總單一 Session 的今日 token。
+     - `message.model`：用於區分模型群組。
+     - `message.usage`：實測包含 `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`、`cache_creation.ephemeral_5m_input_tokens`、`cache_creation.ephemeral_1h_input_tokens`、`output_tokens_details.thinking_tokens`。
+   - 嚴禁使用會把整行原始字串寫入錯誤日誌的除錯方式。當某一行 JSON 解析失敗時，只可記錄檔案雜湊或行號與錯誤型別，不可輸出該行內容。
+
+2. **設定快取與狀態列檔案（`~/.claude.json`、`statusline.jsonl`）**
+   - 若 `~/.claude.json` 存在 `cachedUsageUtilization` 鍵，僅允許讀取該鍵的值，不得讀取同一檔案中的其他設定、帳號或快取欄位。
+   - 若本機存在 `statusline.jsonl`，僅允許讀取其中的用量快照欄位（5 小時百分比、週百分比、重設時間與時間戳記）。
+   - **本機實測結果**：2026-12-10 檢查本機 `~/.claude.json` 並未發現 `cachedUsageUtilization`（亦無 `five_hour` 或 `seven_day` 鍵）；`~/.claude/` 下亦未發現 `statusline.jsonl`。同目錄的 `stats-cache.json` 僅記錄歷史累計統計（`dailyActivity`、`dailyModelTokens`、`modelUsage` 等），不含 5 小時與週額度百分比。
+
+### 2. agy（Antigravity CLI）
+
+1. **唯一允許來源**
+   - 僅允許以 subprocess 執行 `agy usage --json`，不讀取任何本機設定檔、憑證檔或 token。
+2. **允許解析的欄位**
+   - 根據本機實測 `agy usage --json` 輸出結構，僅允許解析：
+     - 頂層 `status`（確認指令是否成功）。
+     - `command.data.groups[]` 中的 `name`（例如 `Gemini Models`、`Claude and GPT models`）與 `description`。
+     - `command.data.groups[].buckets[]` 中的 `id`、`name`、`description`、`window`（實測值為 `"5h"` 與 `"weekly"`）、`remaining_fraction`（浮點數或整數，範圍 0 至 1）與 `reset_time`（ISO 8601 UTC 字串，例如 `2026-12-14T08:00:54Z`）。
+   - `remaining_fraction` 進入 `IdleVillagerCore` 後必須立刻換算為統一的「已用百分比」（公式為 `(1 - remaining_fraction) * 100`）。
+   - 本機實測發現部分群組的 bucket 可能缺少 `reset_time` 欄位，解析器須將 `reset_time` 視為可選欄位，缺少時不得猜測或補造時間。
+3. **明確忽略的欄位**
+   - 不得讀取、快取或記錄輸出中的 `conversation_id`、`response` 純文字內容，以及任何不在上述白名單內的頂層欄位。
+
+### 3. Codex
+
+1. **工作階段紀錄檔（`~/.codex/sessions/**/rollout-*.jsonl`）**
+   - 僅允許解析 `payload.type == "token_count"` 的事件，取得其中的時間戳記與 token 計數、額度相關數值。
+   - Rollout 檔內含完整使用者輸入與代理輸出，所有非 `token_count` 事件必須在讀取當下直接略過，不得寫入記憶體快取、snapshot 或日誌。
+   - **本機實測備註**：本機 `~/.codex/sessions/` 目前僅有一份 2025 年 6 月的舊版 rollout 檔，內容未含 `token_count` 事件。在 Story 4 開始實作前，須於新版 `codex-cli`（本機已安裝 `0.155.1`）產生新的工作階段後，實測確認 `token_count` 事件的實際欄位名稱，且實測時不得記錄對話內容。
+2. **5 小時與週額度百分比來源（`codex app-server`）**
+   - 優先透過 `codex app-server` 取得 5 小時與週已用百分比，讓 Codex 程序自行使用其內部憑證，由 `IdleVillager` 只接收額度數據。
+   - **嚴禁 `IdleVillager` 開啟或讀取 `~/.codex/auth.json`**。本次審查亦完全未開啟該檔案。
+
+---
+
+## 二、明確禁止事項
+
+以下行為在所有用量讀取器、資料模型、測試工具、除錯日誌與 UI 元件中一律禁止：
+
+1. **禁止讀取、儲存或顯示敏感內容**
+   - 不得讀取或保留任何對話內容（例如 `message.content`、`content`）、使用者 Prompt（例如 `lastPrompt`）、工具輸入與輸出全文（例如 `toolUseResult`、`wireToolInputs`）、終端指令全文。
+   - 不得讀取、解析、傳遞或顯示任何密碼、API Key、OAuth token、Session cookie 或 macOS Keychain 憑證項目。
+   - 不得開啟 `~/.codex/auth.json`、`~/.claude/.credentials.lock` 或其他任何憑證檔案。
+2. **禁止非用量欄位外洩至日誌、快照或錯誤訊息**
+   - Claude 的 JSONL 與 Codex 的 rollout 檔都混有對話內容，讀取器必須以白名單（allowlist）方式反序列化（例如在 Swift 中只為允許的用量欄位定義 `Decodable` 屬性），禁止把整行原始 JSON 或原始檔案內容寫入日誌（`os.Logger`、`print`、檔案 log）或 snapshot。
+   - 解析失敗時的錯誤訊息只可包含來源名稱、檔案識別資訊與錯誤型別，不可附上造成失敗的原始 JSON 片段。
+3. **禁止未經討論自行升級權限或改讀憑證**
+   - 若實作過程中發現免憑證路徑無法取得 5 小時或週已用百分比，必須立即停止該部分的實作並另開討論，不得自行決定改讀 OAuth token、`~/.codex/auth.json` 或呼叫需要擷取第三方工具憑證的遠端 API。
+4. **禁止在測試資源（Fixtures）中放入真實對話或憑證**
+   - 單元測試使用的範例 JSONL 與 JSON 檔必須為人工合成或徹底去識別化的最小用量樣本，不得直接複製本機真實的 `~/.claude/projects/*.jsonl` 或 `~/.codex/sessions/**/rollout-*.jsonl`。
+
+---
+
+## 三、待討論項目（阻斷讀取憑證前的決策點）
+
+根據本機實測結果，以下兩個項目目前尚未確認免憑證的 5 小時與週已用百分比來源，列為待討論事項，須在 Story 2 與 Story 4 實作前由專案維護者決定：
+
+1. **Claude Code 的 5 小時與週已用百分比來源（待討論）**
+   - **現況**：本機 `~/.claude.json` 中不存在 `cachedUsageUtilization`，`~/.claude/` 下亦無 `statusline.jsonl`。僅憑 `~/.claude/projects/**/*.jsonl` 只能計算今日 token 數，無法得知帳號層級的 5 小時與週已用百分比。
+   - **待決定方向**：
+     - 選項 A：在第一版中，Claude Code 的 5 小時與週已用百分比若無本機快照檔就顯示 `Unknown`（僅顯示今日 token），不碰任何憑證。
+     - 選項 B：約定一份不含憑證的本機用量快照檔格式（例如由使用者既有的 statusline 腳本寫入 `statusline.jsonl`），由 `IdleVillager` 唯讀該檔案。
+     - 選項 C：評估是否允許透過其他官方免讀 token 的本機 CLI 輸出取得；若必須讀取 OAuth token 才能呼叫 API，則須另行安全審查與使用者明確授權，不得於未定案前實作。
+
+2. **Codex 的 `codex app-server` 額度欄位可用性（待討論）**
+   - **現況**：本機已確認安裝 `codex-cli 0.155.1` 且提供 `codex app-server` 子指令，但尚未驗證其回傳的額度協定欄位；同時本機尚無包含 `token_count` 的新版 rollout 檔。
+   - **待決定方向**：在 Story 4 開始時先實測 `codex app-server` 是否能直接提供 5 小時與週已用百分比。若 `codex app-server` 不提供該資訊，且唯一替代方案是讀取 `~/.codex/auth.json`，必須暫停並開會討論，不得逕行讀取 `auth.json`。
+
+---
+
+## 四、共同驗收清單（Code Review 檢查表）
+
+所有與用量讀取相關的 PR（特別是 Story 2、Story 3、Story 4）在送出審查與合併前，審查者須逐項核對以下清單：
+
+### 讀取範圍檢查
+
+- [ ] **Claude Code**：讀取 `~/.claude/projects/**/*.jsonl` 時，解碼模型（`Decodable`）僅定義 `timestamp`、`sessionId`／`session_id`、`message.model` 與 `message.usage` 內允許的數值欄位，未定義任何 `content`、`prompt`、`toolUseResult` 等欄位。
+- [ ] **Claude Code**：若讀取 `~/.claude.json`，僅存取 `cachedUsageUtilization`；若讀取 `statusline.jsonl`，僅存取用量快照欄位；檔案或鍵不存在時回傳 `Unknown`，不拋出未處理錯誤，也不改讀其他檔案。
+- [ ] **agy**：僅透過 subprocess 執行 `agy usage --json`，且只解析 `status` 與 `command.data.groups[].buckets[]` 內的允許欄位；未保留 `conversation_id` 與 `response` 原文，也未讀取任何憑證檔。
+- [ ] **agy**：`remaining_fraction` 進入 `IdleVillagerCore` 即轉換為「已用百分比」，`reset_time` 缺漏時妥善處理為無倒數／`Unknown`。
+- [ ] **Codex**：讀取 `~/.codex/sessions/**/rollout-*.jsonl` 時，僅處理 `payload.type == "token_count"` 事件，其餘事件完全略過。
+- [ ] **Codex**：取得 5 小時與週已用百分比優先使用 `codex app-server`，程式碼中完全沒有出現存取 `~/.codex/auth.json` 的路徑或邏輯。
+
+### 隱私與防外洩檢查
+
+- [ ] 程式碼中完全沒有存取 API Key、OAuth token、密碼、macOS Keychain 或任何第三方憑證檔案的邏輯（除非經過另案討論並更新本規範）。
+- [ ] 所有日誌輸出（`Logger`、`print`、錯誤訊息）與 snapshot／快取資料結構中，均不包含原始 JSONL 行內容、對話文字、Prompt 或指令全文。
+- [ ] 單元測試的 fixture 皆為合成或去識別化的最小用量資料，不含任何真實對話紀錄或敏感識別碼。
+- [ ] 任一來源缺少檔案、指令不存在或欄位不足時，系統依規則顯示 `Unknown` 並標註原因，不猜測數值，也不影響其他兩個來源的正常顯示。
+- [ ] 若實作過程發現必須讀取憑證才能取得 5 小時或週已用百分比，已停止該部分實作並另開討論，而非自行決定。
