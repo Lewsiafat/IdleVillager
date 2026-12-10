@@ -8,11 +8,11 @@ import IdleVillagerCore
 /// 這裡只把 AppKit adapter 的回報轉給它，並依它的狀態繪製。
 struct SessionPopoverView: View {
     let snapshot: StoreSnapshot
-    let usageSnapshot: UsageAggregateSnapshot
     /// 清單內容量到的實際高度；nil 表示還沒量到（第一次排版前）。
     @State private var listContentHeight: CGFloat?
     @Environment(PopoverLifecycle.self) private var lifecycle
     @Environment(AppSettings.self) private var settings
+    @Environment(UsageSidePanelController.self) private var usageSidePanel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static let width: CGFloat = 400
@@ -29,14 +29,16 @@ struct SessionPopoverView: View {
             focusFailureBanner
             content(model)
             Divider()
-            UsageSectionView(usageSnapshot: usageSnapshot)
             footer(model.footer)
         }
         .frame(width: Self.width)
         // Translucent or opaque background, decided in Core from the setting and system Reduce Transparency.
         .popoverBackground(settings: settings)
-        // `MenuBarExtra` 關閉時只把視窗藏起來，不會觸發 `onDisappear`，因此由 AppKit 視窗回報是否可見。
-        .background(WindowVisibilityObserver(onReport: lifecycle.visibilityChanged))
+        // `MenuBarExtra` 關閉時只把視窗藏起來，不會觸發 `onDisappear`，因此由 AppKit 視窗回報是否可見並綁定側邊面板。
+        .background(WindowVisibilityObserver(
+            onReport: lifecycle.visibilityChanged,
+            onWindowAttached: usageSidePanel.attach(to:)
+        ))
     }
 
     /// Focus 失敗時顯示在 Popover 頂部的原因；Popover 保持開啟。
@@ -368,6 +370,7 @@ private struct StatusCapsule: View {
 /// 這裡只回報，關閉時要做的事由 `PopoverLifecycle` 決定。
 private struct WindowVisibilityObserver: NSViewRepresentable {
     let onReport: (Bool) -> Void
+    let onWindowAttached: (NSWindow) -> Void
 
     func makeNSView(context: Context) -> ObserverView {
         ObserverView()
@@ -376,16 +379,21 @@ private struct WindowVisibilityObserver: NSViewRepresentable {
     // SwiftUI 建立 View 後一定會接著呼叫這裡，所以只在這裡設定回呼，讓它總是指向最新的回呼。
     func updateNSView(_ nsView: ObserverView, context: Context) {
         nsView.onReport = onReport
+        nsView.onWindowAttached = onWindowAttached
+        nsView.notifyWindowAttachedIfNeeded()
     }
 
     // 介面語言改變時整個 Popover 會重建，舊的 view 離開視窗時會回報不可見。
     // `PopoverLifecycle` 由新舊 view 共用，先拔掉回呼，避免舊 view 的回報蓋掉新 view 的回報。
     static func dismantleNSView(_ nsView: ObserverView, coordinator: ()) {
         nsView.onReport = nil
+        nsView.onWindowAttached = nil
     }
 
     final class ObserverView: NSView {
         var onReport: ((Bool) -> Void)?
+        var onWindowAttached: ((NSWindow) -> Void)?
+        private weak var lastAttachedWindow: NSWindow?
         private var observer: (any NSObjectProtocol)?
 
         override func viewDidMoveToWindow() {
@@ -393,15 +401,27 @@ private struct WindowVisibilityObserver: NSViewRepresentable {
             if let observer { NotificationCenter.default.removeObserver(observer) }
             observer = nil
             guard let window else {
+                lastAttachedWindow = nil
                 report(false)
                 return
             }
+            notifyWindowAttachedIfNeeded()
             observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.reportCurrent() }
             }
             reportCurrent()
+        }
+
+        func notifyWindowAttachedIfNeeded() {
+            guard let window, window !== lastAttachedWindow else { return }
+            lastAttachedWindow = window
+            // 不在 SwiftUI 更新途中直接操作側邊面板，留到下一輪主執行緒執行。
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let window else { return }
+                self?.onWindowAttached?(window)
+            }
         }
 
         private func reportCurrent() {
