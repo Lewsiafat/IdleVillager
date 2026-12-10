@@ -83,6 +83,9 @@
 "demo.waitingReason" = "Waiting for approval to run a command";
 
 /* Settings */
+"settings.tab.general" = "General";
+"settings.tab.usage" = "Usage";
+"settings.tab.appearance" = "Appearance";
 "settings.menuBar.section" = "Menu Bar";
 "settings.menuBar.mode" = "Menu bar mode";
 "settings.menuBar.mode.counts" = "Counts";
