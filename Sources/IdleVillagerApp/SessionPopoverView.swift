@@ -8,6 +8,7 @@ import IdleVillagerCore
 /// 這裡只把 AppKit adapter 的回報轉給它，並依它的狀態繪製。
 struct SessionPopoverView: View {
     let snapshot: StoreSnapshot
+    let usageSnapshot: UsageAggregateSnapshot
     /// 清單內容量到的實際高度；nil 表示還沒量到（第一次排版前）。
     @State private var listContentHeight: CGFloat?
     @Environment(PopoverLifecycle.self) private var lifecycle
@@ -28,6 +29,7 @@ struct SessionPopoverView: View {
             focusFailureBanner
             content(model)
             Divider()
+            UsageSectionView(usageSnapshot: usageSnapshot)
             footer(model.footer)
         }
         .frame(width: Self.width)

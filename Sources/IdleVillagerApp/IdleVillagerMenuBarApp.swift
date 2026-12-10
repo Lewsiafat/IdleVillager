@@ -5,6 +5,7 @@ import IdleVillagerCore
 @main
 struct IdleVillagerMenuBarApp: App {
     @State private var store: SessionStore
+    @State private var usageStore: UsageStore
     @State private var popoverLifecycle: PopoverLifecycle
     @State private var settings: AppSettings
 
@@ -28,27 +29,34 @@ struct IdleVillagerMenuBarApp: App {
         }
         let store = SessionStore(adapter: adapter)
         _store = State(initialValue: store)
+        let usageStore = UsageStore(
+            providers: UsageProviderRegistry.makeProviders(),
+            settings: settings
+        )
+        _usageStore = State(initialValue: usageStore)
         _popoverLifecycle = State(initialValue: PopoverLifecycle(
             focusCoordinator: FocusCoordinator(store: store, adapter: adapter)
         ))
         Task { await store.start() }
-        // 沒有事件時也要讓久未更新的 Session 轉為過期，定期重新評估。
+        usageStore.start()
+        // 沒有事件時也要讓久未更新的 Session 與用量轉為過期，定期重新評估。
         Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 store.refreshStaleness()
+                usageStore.refreshStaleness()
             }
         }
     }
 
     var body: some Scene {
         MenuBarExtra {
-            // 在 View 內讀 store.snapshot 才會被 Observation 追蹤；在 Scene 層讀取時，Popover 開著期間不會重繪。
-            LiveSessionPopover(store: store)
+            // 在 View 內讀 store.snapshot 與 usageStore.snapshot 才會被 Observation 追蹤；在 Scene 層讀取時，Popover 開著期間不會重繪。
+            LiveSessionPopover(store: store, usageStore: usageStore)
                 .environment(popoverLifecycle)
                 .environment(settings)
         } label: {
-            LiveMenuBarLabel(store: store, settings: settings)
+            LiveMenuBarLabel(store: store, usageStore: usageStore, settings: settings)
         }
         .menuBarExtraStyle(.window)
 
@@ -66,22 +74,24 @@ struct IdleVillagerMenuBarApp: App {
 /// 介面語言改變時以 `.id` 重建整個 Popover：`L10n.text` 不受 SwiftUI 追蹤，不重建的話已畫出的文字會停在舊語言。
 struct LiveSessionPopover: View {
     let store: SessionStore
+    let usageStore: UsageStore
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        SessionPopoverView(snapshot: store.snapshot)
+        SessionPopoverView(snapshot: store.snapshot, usageSnapshot: usageStore.snapshot)
             .id(settings.language)
     }
 }
 
-/// 觀察 Session Store 並把最新快照交給選單列 label，理由同 `LiveSessionPopover`。
+/// 觀察 Session Store 與 Usage Store 並把最新快照交給選單列 label，理由同 `LiveSessionPopover`。
 struct LiveMenuBarLabel: View {
     let store: SessionStore
+    let usageStore: UsageStore
     let settings: AppSettings
 
     var body: some View {
         // 語言改變時重建，讓無障礙文字換成新語言，理由同 `LiveSessionPopover`。
-        MenuBarLabel(snapshot: store.snapshot, settings: settings)
+        MenuBarLabel(snapshot: store.snapshot, usageSnapshot: usageStore.snapshot, settings: settings)
             .approvalAlert(needsApprovalCount: store.snapshot.counts.needsApproval, settings: settings)
             .id(settings.language)
     }
@@ -93,6 +103,7 @@ struct LiveMenuBarLabel: View {
 /// 提醒強調程度取自 `MenuBarAlertModifier` 設定的 `menuBarAlertEmphasis` 環境值；設定視窗的選單列預覽沒有套用提醒，維持不強調。
 struct MenuBarLabel: View {
     let snapshot: StoreSnapshot
+    var usageSnapshot: UsageAggregateSnapshot? = nil
     let settings: AppSettings
 
     @Environment(\.menuBarAlertEmphasis) private var emphasis
@@ -102,25 +113,89 @@ struct MenuBarLabel: View {
             snapshot: snapshot,
             settings: settings,
             emphasis: emphasis,
+            usageSnapshot: usageSnapshot,
             isBrandAssetAvailable: BrandAssetCatalog.isAvailable
         )
         Group {
             switch presentation.content {
             case .disconnected(let symbolName):
-                Image(systemName: symbolName)
+                if let badge = presentation.usageBadge {
+                    MenuBarFallbackWithUsageLabel(
+                        symbolName: symbolName,
+                        text: nil,
+                        usageBadge: badge,
+                        usesTemplateImage: presentation.usesTemplateImage
+                    )
+                } else {
+                    Image(systemName: symbolName)
+                }
             case .zeroAgents(let text):
-                Text(text)
+                if let badge = presentation.usageBadge {
+                    MenuBarFallbackWithUsageLabel(
+                        symbolName: nil,
+                        text: text,
+                        usageBadge: badge,
+                        usesTemplateImage: presentation.usesTemplateImage
+                    )
+                } else {
+                    Text(text)
+                }
             case .counts(let cells, let hiddenStatesMarker):
                 MenuBarCountsLabel(
                     cells: cells,
                     hiddenStatesMarker: hiddenStatesMarker,
+                    usageBadge: presentation.usageBadge,
                     usesTemplateImage: presentation.usesTemplateImage
                 )
             case .characters(let cells):
-                MenuBarCharactersLabel(cells: cells, usesTemplateImage: presentation.usesTemplateImage)
+                MenuBarCharactersLabel(
+                    cells: cells,
+                    usageBadge: presentation.usageBadge,
+                    usesTemplateImage: presentation.usesTemplateImage
+                )
             }
         }
         .accessibilityLabel(presentation.accessibilityText)
+    }
+}
+
+/// 斷線或零 Agent 狀態下，若使用者開啟選單列用量摘要，將狀態與用量摘要合成單一 template 圖片。
+private struct MenuBarFallbackWithUsageLabel: View {
+    let symbolName: String?
+    let text: String?
+    let usageBadge: MenuBarPresentation.UsageBadge
+    let usesTemplateImage: Bool
+
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Image(nsImage: MenuBarImageRendering.image(
+            of: HStack(spacing: 4) {
+                if let symbolName {
+                    Image(systemName: symbolName)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                if let text {
+                    Text(text)
+                        .font(.system(size: 13))
+                }
+                MenuBarUsageBadgeText(badge: usageBadge)
+            }
+            .frame(height: 18),
+            scale: displayScale,
+            isTemplate: usesTemplateImage
+        ))
+    }
+}
+
+/// 選單列尾端的精簡用量摘要文字（例如 `◷ 42%`），不擠佔前方的狀態計數。
+struct MenuBarUsageBadgeText: View {
+    let badge: MenuBarPresentation.UsageBadge
+
+    var body: some View {
+        Text(badge.text)
+            .font(.system(size: 12, weight: .regular).monospacedDigit())
+            .padding(.leading, 4)
     }
 }
 
@@ -134,6 +209,7 @@ struct MenuBarLabel: View {
 struct MenuBarCountsLabel: View {
     let cells: [MenuBarPresentation.CountCell]
     let hiddenStatesMarker: String?
+    var usageBadge: MenuBarPresentation.UsageBadge? = nil
     let usesTemplateImage: Bool
 
     @Environment(\.displayScale) private var displayScale
@@ -144,7 +220,7 @@ struct MenuBarCountsLabel: View {
 
     private var renderedImage: NSImage {
         MenuBarImageRendering.image(
-            of: MenuBarCountsRow(cells: cells, hiddenStatesMarker: hiddenStatesMarker),
+            of: MenuBarCountsRow(cells: cells, hiddenStatesMarker: hiddenStatesMarker, usageBadge: usageBadge),
             scale: displayScale,
             isTemplate: usesTemplateImage
         )
@@ -155,6 +231,7 @@ struct MenuBarCountsLabel: View {
 private struct MenuBarCountsRow: View {
     let cells: [MenuBarPresentation.CountCell]
     let hiddenStatesMarker: String?
+    let usageBadge: MenuBarPresentation.UsageBadge?
 
     var body: some View {
         HStack(spacing: 2) {
@@ -176,6 +253,9 @@ private struct MenuBarCountsRow: View {
             if let hiddenStatesMarker {
                 Text(hiddenStatesMarker)
                     .font(.system(size: 13))
+            }
+            if let usageBadge {
+                MenuBarUsageBadgeText(badge: usageBadge)
             }
         }
         .frame(height: 18)

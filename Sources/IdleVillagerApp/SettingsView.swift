@@ -18,6 +18,7 @@ struct SettingsView: View {
                 Toggle(L10n.text(.settingsShowDoneCount), isOn: $settings.showDoneCount)
             }
             BehaviorSettingsSection(settings: settings)
+            UsageSettingsSection(settings: settings)
             AppearanceSettingsSection(settings: settings)
         }
         .formStyle(.grouped)
@@ -39,7 +40,11 @@ private struct MenuBarPreviewSection: View {
         Section {
             HStack {
                 Spacer()
-                MenuBarLabel(snapshot: .menuBarPreview(for: settings.menuBarMode), settings: settings)
+                MenuBarLabel(
+                    snapshot: .menuBarPreview(for: settings.menuBarMode),
+                    usageSnapshot: .menuBarPreview(),
+                    settings: settings
+                )
                     .frame(height: 22)
                     .padding(.horizontal, 10)
                     .background(.bar, in: RoundedRectangle(cornerRadius: 6))

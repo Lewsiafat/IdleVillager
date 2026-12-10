@@ -15,6 +15,7 @@ import IdleVillagerCore
 /// 狀態圖示改為粗體。底色只是額外提示，狀態仍由 ✋ 圖示表達。
 struct MenuBarCharactersLabel: View {
     let cells: [MenuBarPresentation.CharacterCell]
+    var usageBadge: MenuBarPresentation.UsageBadge? = nil
     let usesTemplateImage: Bool
 
     /// 選單列角色的邊長（pt），落在規格要求的 16 到 18 pt 之間。
@@ -28,7 +29,7 @@ struct MenuBarCharactersLabel: View {
 
     private var renderedImage: NSImage {
         MenuBarImageRendering.image(
-            of: MenuBarCharactersRow(cells: cells),
+            of: MenuBarCharactersRow(cells: cells, usageBadge: usageBadge),
             scale: displayScale,
             isTemplate: usesTemplateImage
         )
@@ -38,6 +39,7 @@ struct MenuBarCharactersLabel: View {
 /// 實際排版的一排角色與狀態圖示，只供 `ImageRenderer` 繪製。
 private struct MenuBarCharactersRow: View {
     let cells: [MenuBarPresentation.CharacterCell]
+    let usageBadge: MenuBarPresentation.UsageBadge?
 
     var body: some View {
         HStack(spacing: 2) {
@@ -53,6 +55,9 @@ private struct MenuBarCharactersRow: View {
                         .font(.system(size: 12, weight: cell.isHighlighted ? .bold : .regular))
                 }
                 .menuBarEmphasisBackground(cell.isHighlighted)
+            }
+            if let usageBadge {
+                MenuBarUsageBadgeText(badge: usageBadge)
             }
         }
         .frame(height: 18)

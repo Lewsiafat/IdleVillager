@@ -104,3 +104,40 @@
 "settings.appearance.translucentPopover" = "清單使用半透明背景";
 "settings.appearance.translucentPopover.detail" = "選單列展開的清單會透出模糊的桌面與後方視窗，切換後立即生效。";
 "settings.appearance.translucentPopover.reducedBySystem" = "系統設定已開啟「降低透明度」，清單目前維持不透明。";
+
+/* Usage */
+"usage.section.title" = "用量";
+"usage.window.fiveHour" = "5h {percent}%";
+"usage.window.weekly" = "週 {percent}%";
+"usage.quotaUnknown" = "額度未知";
+"usage.unknown" = "用量未知";
+"usage.unknown.withReason" = "用量未知：{reason}";
+"usage.reset.fiveHour" = "5h 重置 {countdown}";
+"usage.reset.fiveHour.soon" = "5h 即將重置";
+"usage.reset.weekly" = "週重置 {date}";
+"usage.reset.weekly.soon" = "週即將重置";
+"usage.todayTokens" = "今日：{tokens} tokens";
+"usage.empty.noData" = "用量未知 — 尚未取得用量資料。";
+"usage.empty.allDisabled" = "所有用量來源皆已在設定中關閉。";
+"usage.duration.lessThanMinute" = "不到 1 分鐘";
+"usage.duration.minutes.one" = "{count} 分鐘";
+"usage.duration.minutes.other" = "{count} 分鐘";
+"usage.duration.hours.one" = "{count} 小時";
+"usage.duration.hours.other" = "{count} 小時";
+"usage.duration.hoursMinutes" = "{hours} {minutes}";
+"usage.duration.days.one" = "{count} 天";
+"usage.duration.days.other" = "{count} 天";
+"usage.duration.daysHours" = "{days} {hours}";
+"menuBar.accessibility.usage" = "{provider} 5 小時用量 {percent}%";
+"menuBar.accessibility.usageWithReset" = "{provider} 5 小時用量 {percent}%，{countdown}後重置";
+"menuBar.accessibility.usageResetSoon" = "{provider} 5 小時用量 {percent}%，即將重置";
+
+/* Usage Settings */
+"settings.usage.section" = "用量";
+"settings.usage.enabled" = "顯示用量";
+"settings.usage.menuBarSummary" = "在選單列顯示用量摘要";
+"settings.usage.menuBarSummary.detail" = "只在狀態計數旁顯示最高的 5 小時已用百分比。";
+"settings.usage.providers.header" = "資料來源";
+"settings.usage.pollingInterval" = "更新間隔";
+"settings.usage.pollingInterval.minutes.one" = "{count} 分鐘";
+"settings.usage.pollingInterval.minutes.other" = "{count} 分鐘";
