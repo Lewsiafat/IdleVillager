@@ -126,7 +126,8 @@ public struct AgyUsageProvider: UsageProvider {
                     UsageSnapshot(
                         provider: .agy,
                         updatedAt: timestamp,
-                        status: status
+                        quotaStatus: status,
+                        tokenStatus: status
                     ),
                 ]
             }

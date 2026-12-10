@@ -11,18 +11,19 @@ import IdleVillagerCore
 final class UsageStore {
     private(set) var snapshot: UsageAggregateSnapshot
 
-    @ObservationIgnored private let providers: [any UsageProvider]
+    @ObservationIgnored private let providerFactory: (Set<UsageProviderID>) -> [any UsageProvider]
+    @ObservationIgnored private var cachedProviders: [UsageProviderID: any UsageProvider] = [:]
     @ObservationIgnored private let settings: AppSettings
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
     @ObservationIgnored private var isObservingSettings = false
 
     init(
-        providers: [any UsageProvider],
+        providerFactory: @escaping (Set<UsageProviderID>) -> [any UsageProvider],
         settings: AppSettings,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
-        self.providers = providers
+        self.providerFactory = providerFactory
         self.settings = settings
         self.now = now
         self.snapshot = UsageAggregateSnapshot(
@@ -30,6 +31,20 @@ final class UsageStore {
             evaluatedAt: now(),
             lastUpdatedAt: nil,
             mostUrgentFiveHour: nil
+        )
+    }
+
+    convenience init(
+        providers: [any UsageProvider],
+        settings: AppSettings,
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
+        self.init(
+            providerFactory: { enabled in
+                providers.filter { enabled.contains($0.providerID) }
+            },
+            settings: settings,
+            now: now
         )
     }
 
@@ -50,6 +65,7 @@ final class UsageStore {
         let timestamp = now()
         let enabled = settings.enabledUsageProviders
         guard !enabled.isEmpty else {
+            cachedProviders.removeAll()
             snapshot = UsageAggregateSnapshot(
                 entries: [],
                 evaluatedAt: timestamp,
@@ -59,11 +75,12 @@ final class UsageStore {
             return
         }
 
+        let activeProviders = resolveActiveProviders(for: enabled)
         let staleThreshold = UsageAggregator.recommendedStaleThreshold(
             forPollingInterval: settings.usagePollingInterval
         )
         snapshot = await UsageAggregator.collect(
-            from: providers,
+            from: activeProviders,
             enabledProviders: enabled,
             at: timestamp,
             staleThreshold: staleThreshold
@@ -105,6 +122,21 @@ final class UsageStore {
         registerSettingsObservation()
     }
 
+    private func resolveActiveProviders(for enabled: Set<UsageProviderID>) -> [any UsageProvider] {
+        for id in cachedProviders.keys where !enabled.contains(id) {
+            cachedProviders.removeValue(forKey: id)
+        }
+        let missing = enabled.subtracting(cachedProviders.keys)
+        if !missing.isEmpty {
+            for provider in providerFactory(missing) {
+                cachedProviders[provider.providerID] = provider
+            }
+        }
+        return UsageProviderID.allCases
+            .filter { enabled.contains($0) }
+            .compactMap { cachedProviders[$0] }
+    }
+
     private func registerSettingsObservation() {
         withObservationTracking {
             _ = settings.usageEnabled
@@ -112,6 +144,7 @@ final class UsageStore {
             _ = settings.usageAgyEnabled
             _ = settings.usageCodexEnabled
             _ = settings.usagePollingIntervalMinutes
+            _ = settings.language
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }

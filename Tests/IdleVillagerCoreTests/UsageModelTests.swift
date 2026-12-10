@@ -130,8 +130,10 @@ struct TokenUsageAndSnapshotTests {
     @Test func snapshotIDAndStatusFactories() {
         let single = UsageSnapshot(provider: .claude, updatedAt: baseNow)
         #expect(single.id == "claude")
-        #expect(single.status.isOK == true)
-        #expect(single.status.reason == nil)
+        #expect(single.quotaStatus.isOK == true)
+        #expect(single.quotaStatus.reason == nil)
+        #expect(single.tokenStatus.isOK == true)
+        #expect(single.tokenStatus.reason == nil)
 
         let grouped = UsageSnapshot(provider: .agy, modelGroup: "Gemini", updatedAt: baseNow)
         #expect(grouped.id == "agy:Gemini")
@@ -145,9 +147,12 @@ struct TokenUsageAndSnapshotTests {
             reason: "本機無額度快照",
             updatedAt: baseNow
         )
-        #expect(unknown.status == .unknown(reason: "本機無額度快照"))
-        #expect(unknown.status.isOK == false)
-        #expect(unknown.status.reason == "本機無額度快照")
+        #expect(unknown.quotaStatus == .unknown(reason: "本機無額度快照"))
+        #expect(unknown.tokenStatus == .unknown(reason: "本機無額度快照"))
+        #expect(unknown.quotaStatus.isOK == false)
+        #expect(unknown.tokenStatus.isOK == false)
+        #expect(unknown.hasAnyOKStatus == false)
+        #expect(unknown.quotaStatus.reason == "本機無額度快照")
         #expect(unknown.fiveHour == nil)
         #expect(unknown.weekly == nil)
         #expect(unknown.todayTokens == nil)
@@ -157,8 +162,11 @@ struct TokenUsageAndSnapshotTests {
             reason: "找不到 agy 指令",
             updatedAt: baseNow
         )
-        #expect(unavailable.status == .unavailable(reason: "找不到 agy 指令"))
-        #expect(unavailable.status.isOK == false)
+        #expect(unavailable.quotaStatus == .unavailable(reason: "找不到 agy 指令"))
+        #expect(unavailable.tokenStatus == .unavailable(reason: "找不到 agy 指令"))
+        #expect(unavailable.quotaStatus.isOK == false)
+        #expect(unavailable.tokenStatus.isOK == false)
+        #expect(unavailable.hasAnyOKStatus == false)
     }
 
     @Test func snapshotCodableRoundTrip() throws {
@@ -176,7 +184,8 @@ struct TokenUsageAndSnapshotTests {
             todayTokens: TokenUsage(inputTokens: 1200, outputTokens: 300, cacheCreationTokens: 50, cacheReadTokens: 450),
             sessionTokens: ["sess-1": TokenUsage(inputTokens: 500, outputTokens: 100)],
             updatedAt: baseNow,
-            status: .ok
+            quotaStatus: .ok,
+            tokenStatus: .ok
         )
 
         let data = try JSONEncoder().encode(original)
@@ -359,8 +368,9 @@ struct UsageAggregatorTests {
         #expect(await disabledCodexProvider.fetchCount == 0)
 
         #expect(aggregated.entries.map(\.id) == ["claude", "agy"])
-        #expect(aggregated.entries(for: .claude).first?.snapshot.status == .ok)
-        #expect(aggregated.entries(for: .agy).first?.snapshot.status == .unavailable(reason: "agy 逾時"))
+        #expect(aggregated.entries(for: .claude).first?.snapshot.quotaStatus == .ok)
+        #expect(aggregated.entries(for: .agy).first?.snapshot.quotaStatus == .unavailable(reason: "agy 逾時"))
+        #expect(aggregated.entries(for: .agy).first?.snapshot.tokenStatus == .unavailable(reason: "agy 逾時"))
         #expect(aggregated.mostUrgentFiveHour?.id == "claude")
     }
 
@@ -376,11 +386,49 @@ struct UsageAggregatorTests {
         #expect(aggregated.entries.count == 1)
         let entry = aggregated.entries[0]
         #expect(entry.snapshot.provider == .codex)
-        #expect(entry.snapshot.status.isOK == false)
-        if case .unknown = entry.snapshot.status {
+        #expect(entry.snapshot.quotaStatus.isOK == false)
+        #expect(entry.snapshot.tokenStatus.isOK == false)
+        if case .unknown = entry.snapshot.quotaStatus {
             // expected
         } else {
-            Issue.record("Expected .unknown status when provider returns empty array")
+            Issue.record("Expected .unknown quotaStatus when provider returns empty array")
         }
+    }
+
+    @Test func quotaUnknownWithValidTokensPreservesTokensAndExcludesFromMostUrgentFiveHour() throws {
+        let tokenOnlyClaude = UsageSnapshot(
+            provider: .claude,
+            fiveHour: QuotaWindow(usedPercent: try #require(UsagePercent(used: 95))),
+            weekly: nil,
+            todayTokens: TokenUsage(inputTokens: 10_000, outputTokens: 2_500),
+            sessionTokens: ["sess-claude": TokenUsage(inputTokens: 4_000, outputTokens: 1_000)],
+            updatedAt: baseNow,
+            quotaStatus: .unknown(reason: ClaudeUsageParser.missingQuotaReason),
+            tokenStatus: .ok
+        )
+        let quotaOnlyAgy = UsageSnapshot(
+            provider: .agy,
+            modelGroup: AgyModelGroup.gemini,
+            fiveHour: QuotaWindow(usedPercent: try #require(UsagePercent(used: 30))),
+            updatedAt: baseNow,
+            quotaStatus: .ok,
+            tokenStatus: .unavailable(reason: AgyUsageReason.tokensNotSupported)
+        )
+
+        let aggregated = UsageAggregator.aggregate(
+            snapshots: [tokenOnlyClaude, quotaOnlyAgy],
+            at: baseNow
+        )
+
+        let claudeEntry = try #require(aggregated.entries(for: .claude).first)
+        #expect(claudeEntry.isFreshQuotaOK == false)
+        #expect(claudeEntry.isFreshTokenOK == true)
+        #expect(claudeEntry.isFreshOK == true)
+
+        #expect(aggregated.hasAnyAvailableUsage == true)
+        #expect(aggregated.lastUpdatedAt == baseNow)
+        #expect(aggregated.sessionTodayTokens(for: "sess-claude")?.totalTokens == 5_000)
+        // mostUrgentFiveHour must ignore entries whose quotaStatus is not .ok
+        #expect(aggregated.mostUrgentFiveHour?.id == "agy:Gemini")
     }
 }

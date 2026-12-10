@@ -74,7 +74,14 @@ public struct ClaudeDailyUsageSummary: Hashable, Sendable {
 /// 其餘欄位（包含對話內容與工具輸出）在解碼階段直接忽略，不會進入任何模型或錯誤訊息。
 public enum ClaudeUsageParser {
     /// 本機沒有 5 小時與週額度快照時回報的預設 Unknown 原因。
-    public static let missingQuotaReason = "5h/weekly quota unavailable: no local quota snapshot"
+    public static var missingQuotaReason: String {
+        L10n.text(.usageClaudeMissingQuota)
+    }
+
+    /// 找不到 `~/.claude/projects` 目錄時回報的 Unknown 原因。
+    public static var projectsDirectoryNotFoundReason: String {
+        L10n.text(.usageClaudeProjectsDirNotFound)
+    }
 
     private static let usageMarker = Data("\"usage\"".utf8)
 
@@ -187,11 +194,11 @@ public enum ClaudeUsageParser {
     /// 由今日 token 彙總建立 `UsageSnapshot`。
     ///
     /// 本階段不包含 5 小時與週額度百分比，因此 `fiveHour` 與 `weekly` 一律為 `nil`，
-    /// 並透過 `.unknown(reason:)` 明確標示原因，絕不以 0% 代替。
+    /// `quotaStatus` 為 `.unknown(reason:)`，而 `tokenStatus` 為 `.ok`，絕不以 0% 代替額度。
     public static func makeSnapshot(
         from summary: ClaudeDailyUsageSummary,
         updatedAt: Date,
-        quotaUnavailableReason: String = missingQuotaReason
+        quotaUnavailableReason: String? = nil
     ) -> UsageSnapshot {
         UsageSnapshot(
             provider: .claude,
@@ -201,7 +208,8 @@ public enum ClaudeUsageParser {
             todayTokens: summary.todayTokens,
             sessionTokens: summary.sessionTokens,
             updatedAt: updatedAt,
-            status: .unknown(reason: quotaUnavailableReason)
+            quotaStatus: .unknown(reason: quotaUnavailableReason ?? missingQuotaReason),
+            tokenStatus: .ok
         )
     }
 

@@ -77,8 +77,9 @@
    - 僅允許解析 `payload.type == "token_count"` 的事件，取得其中的時間戳記與 token 計數、額度相關數值。
    - Rollout 檔內含完整使用者輸入與代理輸出，所有非 `token_count` 事件必須在讀取當下直接略過，不得寫入記憶體快取、snapshot 或日誌。
    - **本機實測備註**：本機 `~/.codex/sessions/` 目前僅有一份 2025 年 6 月的舊版 rollout 檔，內容未含 `token_count` 事件。在 Story 4 開始實作前，須於新版 `codex-cli`（本機已安裝 `0.155.1`）產生新的工作階段後，實測確認 `token_count` 事件的實際欄位名稱，且實測時不得記錄對話內容。
-2. **5 小時與週額度百分比來源（`codex app-server`）**
+2. **5 小時與週額度百分比來源（`codex app-server`，見 #75，尚未實作）**
    - 優先透過 `codex app-server` 取得 5 小時與週已用百分比，讓 Codex 程序自行使用其內部憑證，由 `IdleVillager` 只接收額度數據。
+   - **#75 研究結論（尚未實作）**：可啟動 `codex app-server --stdio` 並以 JSON-RPC 依序呼叫 `initialize`、`initialized` 與 `account/rateLimits/read` 取得額度資訊，不需讀取 `~/.codex/auth.json`。解析回應時須依 `windowDurationMins` 判斷窗口種類（`300` 為 5 小時窗口、`10080` 為週窗口），並在白名單解碼階段明確略過 `accountId` 等帳號識別欄位。在 #75 實作完成前，Codex 的 5 小時與週額度百分比維持為 `Unknown`（不影響今日 token 顯示）。
    - **嚴禁 `IdleVillager` 開啟或讀取 `~/.codex/auth.json`**。本次審查亦完全未開啟該檔案。
 
 ---
@@ -112,9 +113,9 @@
      - 選項 B：約定一份不含憑證的本機用量快照檔格式（例如由使用者既有的 statusline 腳本寫入 `statusline.jsonl`），由 `IdleVillager` 唯讀該檔案。
      - 選項 C：評估是否允許透過其他官方免讀 token 的本機 CLI 輸出取得；若必須讀取 OAuth token 才能呼叫 API，則須另行安全審查與使用者明確授權，不得於未定案前實作。
 
-2. **Codex 的 `codex app-server` 額度欄位可用性（待討論）**
-   - **現況**：本機已確認安裝 `codex-cli 0.155.1` 且提供 `codex app-server` 子指令，但尚未驗證其回傳的額度協定欄位；同時本機尚無包含 `token_count` 的新版 rollout 檔。
-   - **待決定方向**：在 Story 4 開始時先實測 `codex app-server` 是否能直接提供 5 小時與週已用百分比。若 `codex app-server` 不提供該資訊，且唯一替代方案是讀取 `~/.codex/auth.json`，必須暫停並開會討論，不得逕行讀取 `auth.json`。
+2. **Codex 的 `codex app-server` 額度欄位可用性（#75 已完成協定研究，尚未實作）**
+   - **現況**：已於 #75 研究確認可透過 `codex app-server --stdio` 以 JSON-RPC 依序送出 `initialize`、`initialized`、`account/rateLimits/read` 取得額度，不需讀取 `~/.codex/auth.json`；需依 `windowDurationMins` 判斷 5 小時（`300`）或週（`10080`）窗口，並於解碼時略過 `accountId`。
+   - **後續方向**：#75 尚未實作；在此之前 Codex 僅顯示 rollout 檔的今日 token 統計，5 小時與週額度顯示 `Unknown`，全程不存取 `~/.codex/auth.json`。
 
 ---
 

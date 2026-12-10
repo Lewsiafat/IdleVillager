@@ -14,9 +14,19 @@ public struct UsageEntry: Hashable, Sendable, Identifiable {
         self.isStale = isStale
     }
 
-    /// 此項目是否可作為有效數字顯示（狀態為 `.ok` 且未過期）。
+    /// 此項目的額度百分比是否有效且未過期（`quotaStatus` 為 `.ok` 且未過期）。
+    public var isFreshQuotaOK: Bool {
+        snapshot.quotaStatus.isOK && !isStale
+    }
+
+    /// 此項目的 token 統計是否有效且未過期（`tokenStatus` 為 `.ok` 且未過期）。
+    public var isFreshTokenOK: Bool {
+        snapshot.tokenStatus.isOK && !isStale
+    }
+
+    /// 此項目是否至少有一部分（額度百分比或 token 統計）為 `.ok` 且未過期。
     public var isFreshOK: Bool {
-        snapshot.status.isOK && !isStale
+        snapshot.hasAnyOKStatus && !isStale
     }
 }
 
@@ -58,9 +68,9 @@ public struct UsageAggregateSnapshot: Hashable, Sendable {
         entries.filter { $0.snapshot.provider == provider }
     }
 
-    /// 查詢指定 Session ID 的今日 token 統計（僅從未過期且 `.ok` 的項目中尋找）。
+    /// 查詢指定 Session ID 的今日 token 統計（僅從未過期且 `tokenStatus` 為 `.ok` 的項目中尋找）。
     public func sessionTodayTokens(for sessionID: String) -> TokenUsage? {
-        for entry in entries where entry.isFreshOK {
+        for entry in entries where entry.isFreshTokenOK {
             if let tokens = entry.snapshot.sessionTokens[sessionID] {
                 return tokens
             }
@@ -145,7 +155,7 @@ public enum UsageAggregator {
         }
 
         let lastUpdatedAt = entries
-            .filter { $0.snapshot.status.isOK }
+            .filter { $0.snapshot.hasAnyOKStatus }
             .map(\.snapshot.updatedAt)
             .max()
 
@@ -181,7 +191,7 @@ public enum UsageAggregator {
                             return [
                                 UsageSnapshot.unknown(
                                     provider: provider.providerID,
-                                    reason: "No usage data returned",
+                                    reason: L10n.text(.usageReasonNoDataReturned),
                                     updatedAt: now
                                 ),
                             ]
@@ -209,13 +219,13 @@ public enum UsageAggregator {
         return aggregate(snapshots: collected, at: now, staleThreshold: staleThreshold)
     }
 
-    /// 從未過期且狀態為 `.ok`、具備 5 小時窗口的項目中，選出已用 % 最高者。
+    /// 從未過期且額度百分比狀態（`quotaStatus`）為 `.ok`、具備 5 小時窗口的項目中，選出已用 % 最高者。
     ///
     /// 同分時優先選擇較早重置（較急）者；若兩者重置時間相同或皆無重置時間，依既有的確定排序決定。
     private static func selectMostUrgentFiveHour(from entries: [UsageEntry]) -> UsageEntry? {
         var best: UsageEntry?
         for entry in entries {
-            guard entry.isFreshOK, let candidateFiveHour = entry.snapshot.fiveHour else { continue }
+            guard entry.isFreshQuotaOK, let candidateFiveHour = entry.snapshot.fiveHour else { continue }
             guard let currentBest = best, let currentFiveHour = currentBest.snapshot.fiveHour else {
                 best = entry
                 continue

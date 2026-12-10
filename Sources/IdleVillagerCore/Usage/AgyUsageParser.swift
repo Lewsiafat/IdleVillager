@@ -1,25 +1,29 @@
 import Foundation
 import OSLog
 
-/// Canonical model group labels produced by the agy usage parser.
+/// Canonical model group identifiers produced by the agy usage parser.
 public enum AgyModelGroup {
     public static let gemini = "Gemini"
     public static let claudeGPT = "Claude / GPT"
+
+    public static var localizedGemini: String { L10n.text(.usageModelGroupGemini) }
+    public static var localizedClaudeGPT: String { L10n.text(.usageModelGroupClaudeGPT) }
 }
 
 /// Non-sensitive, user-readable reasons for agy unknown or unavailable snapshots.
 public enum AgyUsageReason {
-    public static let notLoggedIn = "agy 未登入，請先執行 agy 登入"
-    public static let apiKeyModeUnsupported = "agy 目前為 API Key 模式，不支援配額查詢"
-    public static let executableNotFound = "找不到 agy 指令，請確認已安裝並加入 PATH"
-    public static let timedOut = "查詢 agy 用量逾時"
-    public static let launchFailed = "無法啟動 agy 指令"
-    public static let invalidJSON = "agy 用量輸出格式異常，無法解析"
-    public static let commandStatusNotSuccess = "agy 回報用量查詢未成功"
-    public static let noQuotaData = "agy 未回傳有效的用量資料"
+    public static var notLoggedIn: String { L10n.text(.usageAgyNotLoggedIn) }
+    public static var apiKeyModeUnsupported: String { L10n.text(.usageAgyAPIKeyModeUnsupported) }
+    public static var executableNotFound: String { L10n.text(.usageAgyExecutableNotFound) }
+    public static var timedOut: String { L10n.text(.usageAgyTimedOut) }
+    public static var launchFailed: String { L10n.text(.usageAgyLaunchFailed) }
+    public static var invalidJSON: String { L10n.text(.usageAgyInvalidJSON) }
+    public static var commandStatusNotSuccess: String { L10n.text(.usageAgyCommandStatusNotSuccess) }
+    public static var noQuotaData: String { L10n.text(.usageAgyNoQuotaData) }
+    public static var tokensNotSupported: String { L10n.text(.usageAgyTokensNotSupported) }
 
     public static func nonZeroExit(code: Int32) -> String {
-        "執行 agy usage 失敗（結束碼 \(code)）"
+        L10n.text(.usageAgyNonZeroExit, ["code": String(code)])
     }
 }
 
@@ -242,7 +246,8 @@ public enum AgyUsageParser {
                     todayTokens: nil,
                     sessionTokens: [:],
                     updatedAt: updatedAt,
-                    status: .ok
+                    quotaStatus: .ok,
+                    tokenStatus: .unavailable(reason: AgyUsageReason.tokensNotSupported)
                 )
             )
         }

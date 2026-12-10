@@ -1,12 +1,24 @@
 import Foundation
 import IdleVillagerCore
 
-/// 所有用量資料來源的單一註冊點。
+/// 所有真實用量資料來源的單一註冊點。
 ///
-/// 目前以 `FakeUsageProvider` 提供示範資料；三個真實來源（Claude Code、agy、Codex）
-/// 合併進主分支後，只需在 `makeProviders()` 中替換對應的 Provider 即可。
+/// 依設定的已啟用來源集合建立對應的真實 Provider（Claude Code、agy、Codex）；
+/// `FakeUsageProvider` 僅供單元測試與開發／預覽模式使用。
 enum UsageProviderRegistry {
-    static func makeProviders() -> [any UsageProvider] {
-        FakeUsageProvider.demoProviders()
+    static func makeProviders(
+        enabledProviders: Set<UsageProviderID> = Set(UsageProviderID.allCases)
+    ) -> [any UsageProvider] {
+        var providers: [any UsageProvider] = []
+        if enabledProviders.contains(.claude) {
+            providers.append(ClaudeUsageProvider())
+        }
+        if enabledProviders.contains(.agy) {
+            providers.append(AgyUsageProvider.live())
+        }
+        if enabledProviders.contains(.codex) {
+            providers.append(CodexUsageProvider())
+        }
+        return providers
     }
 }

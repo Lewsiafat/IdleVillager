@@ -101,7 +101,8 @@ struct CodexRolloutUsageParserTests {
         #expect(snapshot.weekly == nil)
         #expect(snapshot.todayTokens == nil)
         #expect(snapshot.sessionTokens.isEmpty)
-        #expect(snapshot.status == .unknown(reason: CodexRolloutUsageParser.noTokenCountEventsReason))
+        #expect(snapshot.quotaStatus == .unknown(reason: CodexRolloutUsageParser.noTokenCountEventsReason))
+        #expect(snapshot.tokenStatus == .unknown(reason: CodexRolloutUsageParser.noTokenCountEventsReason))
     }
 
     @Test func fallsBackToSummingLastTokenUsageWhenTotalTokenUsageIsAbsent() {
@@ -174,7 +175,8 @@ struct CodexRolloutUsageParserTests {
         #expect(zeroTodaySnapshot.sessionTokens.isEmpty)
         #expect(zeroTodaySnapshot.fiveHour == nil)
         #expect(zeroTodaySnapshot.weekly == nil)
-        #expect(zeroTodaySnapshot.status == .unknown(reason: CodexRolloutUsageParser.quotaNotIntegratedReason))
+        #expect(zeroTodaySnapshot.quotaStatus == .unknown(reason: CodexRolloutUsageParser.quotaNotIntegratedReason))
+        #expect(zeroTodaySnapshot.tokenStatus == .ok)
     }
 
     @Test func respectsInjectedCalendarTimezoneForDayBoundary() {
@@ -237,7 +239,8 @@ struct CodexRolloutUsageParserTests {
         #expect(snapshot.modelGroup == nil)
         #expect(snapshot.fiveHour == nil)
         #expect(snapshot.weekly == nil)
-        #expect(snapshot.status == .unknown(reason: CodexRolloutUsageParser.quotaNotIntegratedReason))
+        #expect(snapshot.quotaStatus == .unknown(reason: CodexRolloutUsageParser.quotaNotIntegratedReason))
+        #expect(snapshot.tokenStatus == .ok)
         #expect(snapshot.todayTokens == TokenUsage(
             inputTokens: 3_000,
             outputTokens: 1_000,
@@ -261,7 +264,8 @@ struct CodexRolloutUsageParserTests {
         #expect(snapshot.weekly == nil)
         #expect(snapshot.todayTokens == nil)
         #expect(snapshot.sessionTokens.isEmpty)
-        #expect(snapshot.status == .unknown(reason: CodexRolloutUsageParser.noSessionLogsReason))
+        #expect(snapshot.quotaStatus == .unknown(reason: CodexRolloutUsageParser.noSessionLogsReason))
+        #expect(snapshot.tokenStatus == .unknown(reason: CodexRolloutUsageParser.noSessionLogsReason))
     }
 
     @Test func ignoresNonTokenCountEventsAndNeverRetainsConversationContent() throws {

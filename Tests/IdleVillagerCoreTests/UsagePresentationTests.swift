@@ -129,7 +129,7 @@ struct UsageSectionModelTests {
                 provider: .claude,
                 fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 42)!, resetsAt: referenceNow.addingTimeInterval(3_600)),
                 updatedAt: referenceNow.addingTimeInterval(-900), // stale (> 600s)
-                status: .ok
+                quotaStatus: .ok
             ),
             UsageSnapshot.unknown(provider: .codex, reason: "尚未登入", updatedAt: referenceNow),
         ]
@@ -152,7 +152,8 @@ struct UsageSectionModelTests {
             weekly: nil,
             todayTokens: TokenUsage(inputTokens: 10_000, outputTokens: 2_000),
             updatedAt: referenceNow,
-            status: .ok
+            quotaStatus: .ok,
+            tokenStatus: .ok
         )
         let aggregate = UsageAggregator.aggregate(snapshots: [snapshot], at: referenceNow)
         let model = UsageSectionModel(snapshot: aggregate, now: referenceNow, timeZone: utcTimeZone)
@@ -160,6 +161,39 @@ struct UsageSectionModelTests {
         let row = try #require(model.rows.first)
         #expect(row.primaryText == "額度未知")
         #expect(row.todayTokensText == "今日：12K tokens")
+    }
+
+    @Test func quotaUnknownWithValidTokensShowsReasonAndTodayTokensInBothLanguages() throws {
+        let claudeSummary = ClaudeDailyUsageSummary(
+            todayTokens: TokenUsage(inputTokens: 10_000, outputTokens: 2_500),
+            sessionTokens: ["sess-1": TokenUsage(inputTokens: 10_000, outputTokens: 2_500)],
+            recordCount: 1
+        )
+        let snapshot = ClaudeUsageParser.makeSnapshot(from: claudeSummary, updatedAt: referenceNow)
+        let aggregate = UsageAggregator.aggregate(snapshots: [snapshot], at: referenceNow)
+
+        #expect(aggregate.hasAnyAvailableUsage == true)
+        #expect(aggregate.mostUrgentFiveHour == nil)
+        #expect(aggregate.sessionTodayTokens(for: "sess-1")?.totalTokens == 12_500)
+
+        let zhModel = UsageSectionModel(snapshot: aggregate, now: referenceNow, timeZone: utcTimeZone)
+        let zhRow = try #require(zhModel.rows.first)
+        #expect(zhRow.statusKind == .unknown)
+        #expect(zhRow.primaryText == "額度未知：本機無 5 小時／週額度快照")
+        #expect(zhRow.resetText == nil)
+        #expect(zhRow.todayTokensText == "今日：12.5K tokens")
+
+        let english = try loadEnglishStrings()
+        let enModel = L10n.withStrings(english) {
+            let enSnapshot = ClaudeUsageParser.makeSnapshot(from: claudeSummary, updatedAt: referenceNow)
+            let enAggregate = UsageAggregator.aggregate(snapshots: [enSnapshot], at: referenceNow)
+            return UsageSectionModel(snapshot: enAggregate, now: referenceNow, timeZone: utcTimeZone)
+        }
+        let enRow = try #require(enModel.rows.first)
+        #expect(enRow.statusKind == .unknown)
+        #expect(enRow.primaryText == "Quota unknown: No local 5h/weekly quota snapshot")
+        #expect(enRow.resetText == nil)
+        #expect(enRow.todayTokensText == "Today: 12.5K tokens")
     }
 
     @Test func emptyAllDisabledAndMasterSwitchOffStates() {
@@ -208,13 +242,13 @@ struct MenuBarUsageBadgeTests {
             provider: .claude,
             fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 42)!, resetsAt: referenceNow.addingTimeInterval(5_160)),
             updatedAt: referenceNow,
-            status: .ok
+            quotaStatus: .ok
         )
         let codex = UsageSnapshot(
             provider: .codex,
             fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 28)!, resetsAt: referenceNow.addingTimeInterval(7_200)),
             updatedAt: referenceNow,
-            status: .ok
+            quotaStatus: .ok
         )
         let usage = UsageAggregator.aggregate(snapshots: [claude, codex], at: referenceNow)
 
@@ -256,13 +290,13 @@ struct MenuBarUsageBadgeTests {
             provider: .claude,
             fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 42)!, resetsAt: referenceNow.addingTimeInterval(5_160)),
             updatedAt: referenceNow,
-            status: .ok
+            quotaStatus: .ok
         )
         let codex = UsageSnapshot(
             provider: .codex,
             fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 79)!, resetsAt: referenceNow.addingTimeInterval(1_800)),
             updatedAt: referenceNow,
-            status: .ok
+            quotaStatus: .ok
         )
         let usage = UsageAggregator.aggregate(snapshots: [claude, codex], at: referenceNow)
 

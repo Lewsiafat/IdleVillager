@@ -21,8 +21,9 @@ struct IdleVillagerMenuBarApp: App {
 
         // 預設連 Herdr 的本機 socket。Herdr 沒在執行時畫面顯示斷線，不改用示範資料。
         // 設定環境變數 IDLEVILLAGER_DEMO=1 才以 Fake Adapter 的示範快照啟動（來源顯示「示範資料」，focus 回傳示範模式失敗）。
+        let isDemo = ProcessInfo.processInfo.environment["IDLEVILLAGER_DEMO"] == "1"
         let adapter: any HerdrAdapter
-        if ProcessInfo.processInfo.environment["IDLEVILLAGER_DEMO"] == "1" {
+        if isDemo {
             adapter = FakeHerdrAdapter(snapshot: .demo)
         } else {
             adapter = HerdrSocketAdapter(activator: AppKitTerminalActivator())
@@ -30,7 +31,12 @@ struct IdleVillagerMenuBarApp: App {
         let store = SessionStore(adapter: adapter)
         _store = State(initialValue: store)
         let usageStore = UsageStore(
-            providers: UsageProviderRegistry.makeProviders(),
+            providerFactory: { enabled in
+                if isDemo {
+                    return FakeUsageProvider.demoProviders().filter { enabled.contains($0.providerID) }
+                }
+                return UsageProviderRegistry.makeProviders(enabledProviders: enabled)
+            },
             settings: settings
         )
         _usageStore = State(initialValue: usageStore)

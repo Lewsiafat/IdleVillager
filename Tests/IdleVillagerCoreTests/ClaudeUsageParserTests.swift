@@ -169,9 +169,16 @@ struct ClaudeUsageParserTests {
         #expect(snapshot.todayTokens == summary.todayTokens)
         #expect(snapshot.sessionTokens == summary.sessionTokens)
         #expect(snapshot.updatedAt == now)
-        #expect(snapshot.status == .unknown(reason: ClaudeUsageParser.missingQuotaReason))
-        #expect(snapshot.status.isOK == false)
-        #expect(snapshot.status.reason == ClaudeUsageParser.missingQuotaReason)
+        #expect(snapshot.quotaStatus == .unknown(reason: ClaudeUsageParser.missingQuotaReason))
+        #expect(snapshot.quotaStatus.isOK == false)
+        #expect(snapshot.quotaStatus.reason == ClaudeUsageParser.missingQuotaReason)
+        #expect(snapshot.tokenStatus == .ok)
+        #expect(snapshot.hasAnyOKStatus == true)
+
+        let aggregated = UsageAggregator.aggregate(snapshots: [snapshot], at: now)
+        #expect(aggregated.hasAnyAvailableUsage == true)
+        #expect(aggregated.sessionTodayTokens(for: "sess-1") == summary.todayTokens)
+        #expect(aggregated.mostUrgentFiveHour == nil)
     }
 
     @Test func splitAtLastNewlineSeparatesCompleteChunkAndPartialTail() {

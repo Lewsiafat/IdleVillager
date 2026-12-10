@@ -30,7 +30,8 @@ struct AgyUsageParserTests {
         let gemini = result.snapshots[0]
         #expect(gemini.provider == .agy)
         #expect(gemini.modelGroup == AgyModelGroup.gemini)
-        #expect(gemini.status == .ok)
+        #expect(gemini.quotaStatus == .ok)
+        #expect(gemini.tokenStatus == .unavailable(reason: AgyUsageReason.tokensNotSupported))
         #expect(gemini.updatedAt == agyBaseNow)
         #expect(gemini.todayTokens == nil)
         #expect(gemini.sessionTokens.isEmpty)
@@ -48,7 +49,8 @@ struct AgyUsageParserTests {
         let thirdParty = result.snapshots[1]
         #expect(thirdParty.provider == .agy)
         #expect(thirdParty.modelGroup == AgyModelGroup.claudeGPT)
-        #expect(thirdParty.status == .ok)
+        #expect(thirdParty.quotaStatus == .ok)
+        #expect(thirdParty.tokenStatus == .unavailable(reason: AgyUsageReason.tokensNotSupported))
 
         let thirdPartyWeekly = try #require(thirdParty.weekly)
         #expect(thirdPartyWeekly.usedPercent.rounded == 0)
@@ -92,7 +94,8 @@ struct AgyUsageParserTests {
 
         let gemini = result.snapshots[0]
         #expect(gemini.modelGroup == AgyModelGroup.gemini)
-        #expect(gemini.status == .ok)
+        #expect(gemini.quotaStatus == .ok)
+        #expect(gemini.tokenStatus == .unavailable(reason: AgyUsageReason.tokensNotSupported))
         #expect(try #require(gemini.fiveHour).usedPercent.rounded == 60)
         #expect(gemini.fiveHour?.resetsAt != nil)
         #expect(gemini.weekly == nil)
@@ -139,7 +142,8 @@ struct AgyUsageParserTests {
 
         let snapshot = result.snapshots[0]
         #expect(snapshot.modelGroup == AgyModelGroup.claudeGPT)
-        #expect(snapshot.status == .ok)
+        #expect(snapshot.quotaStatus == .ok)
+        #expect(snapshot.tokenStatus == .unavailable(reason: AgyUsageReason.tokensNotSupported))
         #expect(snapshot.fiveHour == nil)
         #expect(try #require(snapshot.weekly).usedPercent.rounded == 25)
         #expect(snapshot.weekly?.resetsAt == nil)
@@ -168,33 +172,34 @@ struct AgyUsageParserTests {
         let unknownResult = AgyUsageParser.parse(data: Data(onlyUnknownJSON.utf8), updatedAt: agyBaseNow)
         #expect(unknownResult.ignoredBucketIDs == ["unknown-bucket"])
         #expect(unknownResult.snapshots.count == 1)
-        #expect(unknownResult.snapshots[0].status == .unknown(reason: AgyUsageReason.noQuotaData))
+        #expect(unknownResult.snapshots[0].quotaStatus == .unknown(reason: AgyUsageReason.noQuotaData))
+        #expect(unknownResult.snapshots[0].tokenStatus == .unknown(reason: AgyUsageReason.noQuotaData))
         #expect(unknownResult.snapshots[0].fiveHour == nil)
         #expect(unknownResult.snapshots[0].weekly == nil)
 
         let emptyGroupsJSON = #"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}"#
         let emptyResult = AgyUsageParser.parse(data: Data(emptyGroupsJSON.utf8), updatedAt: agyBaseNow)
         #expect(emptyResult.snapshots.count == 1)
-        #expect(emptyResult.snapshots[0].status == .unknown(reason: AgyUsageReason.noQuotaData))
+        #expect(emptyResult.snapshots[0].quotaStatus == .unknown(reason: AgyUsageReason.noQuotaData))
     }
 
     @Test func returnsUnknownWhenTopLevelStatusIsNotSuccess() {
         let json = #"{"status":"ERROR","command":{"name":"usage","data":{"groups":[]}}}"#
         let result = AgyUsageParser.parse(data: Data(json.utf8), updatedAt: agyBaseNow)
         #expect(result.snapshots.count == 1)
-        #expect(result.snapshots[0].status == .unknown(reason: AgyUsageReason.commandStatusNotSuccess))
+        #expect(result.snapshots[0].quotaStatus == .unknown(reason: AgyUsageReason.commandStatusNotSuccess))
     }
 
     @Test func returnsUnknownOnInvalidOrEmptyJSONWithoutLeakingRawContent() {
         let sensitiveRaw = "SECRET_PROMPT_DO_NOT_LEAK {not-valid-json"
         let invalidResult = AgyUsageParser.parse(data: Data(sensitiveRaw.utf8), updatedAt: agyBaseNow)
         #expect(invalidResult.snapshots.count == 1)
-        #expect(invalidResult.snapshots[0].status == .unknown(reason: AgyUsageReason.invalidJSON))
-        #expect(invalidResult.snapshots[0].status.reason?.contains("SECRET_PROMPT") == false)
+        #expect(invalidResult.snapshots[0].quotaStatus == .unknown(reason: AgyUsageReason.invalidJSON))
+        #expect(invalidResult.snapshots[0].quotaStatus.reason?.contains("SECRET_PROMPT") == false)
 
         let emptyResult = AgyUsageParser.parse(data: Data(), updatedAt: agyBaseNow)
         #expect(emptyResult.snapshots.count == 1)
-        #expect(emptyResult.snapshots[0].status == .unknown(reason: AgyUsageReason.invalidJSON))
+        #expect(emptyResult.snapshots[0].quotaStatus == .unknown(reason: AgyUsageReason.invalidJSON))
     }
 }
 
@@ -276,10 +281,11 @@ struct AgyUsageProviderTests {
         let snapshots = try await provider.fetchUsage()
         #expect(snapshots.count == 1)
         #expect(snapshots[0].provider == .agy)
-        #expect(snapshots[0].status == .unknown(reason: AgyUsageReason.notLoggedIn))
+        #expect(snapshots[0].quotaStatus == .unknown(reason: AgyUsageReason.notLoggedIn))
+        #expect(snapshots[0].tokenStatus == .unknown(reason: AgyUsageReason.notLoggedIn))
         #expect(snapshots[0].fiveHour == nil)
         #expect(snapshots[0].weekly == nil)
-        #expect(snapshots[0].status.reason?.contains("Launch the CLI") == false)
+        #expect(snapshots[0].quotaStatus.reason?.contains("Launch the CLI") == false)
     }
 
     @Test func mapsAPIKeyModeErrorToUnavailableWithoutLeakingCredentials() async throws {
@@ -293,10 +299,11 @@ struct AgyUsageProviderTests {
 
         let snapshots = try await provider.fetchUsage()
         #expect(snapshots.count == 1)
-        #expect(snapshots[0].status == .unavailable(reason: AgyUsageReason.apiKeyModeUnsupported))
+        #expect(snapshots[0].quotaStatus == .unavailable(reason: AgyUsageReason.apiKeyModeUnsupported))
+        #expect(snapshots[0].tokenStatus == .unavailable(reason: AgyUsageReason.apiKeyModeUnsupported))
         #expect(snapshots[0].fiveHour == nil)
         #expect(snapshots[0].weekly == nil)
-        #expect(snapshots[0].status.reason?.contains("sk-fake-secret") == false)
+        #expect(snapshots[0].quotaStatus.reason?.contains("sk-fake-secret") == false)
     }
 
     @Test func mapsExecutableNotFoundTimeoutLaunchFailureAndGenericNonZeroExit() async throws {
@@ -327,10 +334,11 @@ struct AgyUsageProviderTests {
             let snapshots = try await provider.fetchUsage()
             #expect(snapshots.count == 1)
             #expect(snapshots[0].provider == .agy)
-            #expect(snapshots[0].status == expectedStatus)
+            #expect(snapshots[0].quotaStatus == expectedStatus)
+            #expect(snapshots[0].tokenStatus == expectedStatus)
             #expect(snapshots[0].fiveHour == nil)
             #expect(snapshots[0].weekly == nil)
-            #expect(snapshots[0].status.reason?.contains("abc123") == false)
+            #expect(snapshots[0].quotaStatus.reason?.contains("abc123") == false)
         }
     }
 
@@ -344,7 +352,8 @@ struct AgyUsageProviderTests {
 
         let snapshots = try await provider.fetchUsage()
         #expect(snapshots.count == 1)
-        #expect(snapshots[0].status == .unknown(reason: AgyUsageReason.invalidJSON))
+        #expect(snapshots[0].quotaStatus == .unknown(reason: AgyUsageReason.invalidJSON))
+        #expect(snapshots[0].tokenStatus == .unknown(reason: AgyUsageReason.invalidJSON))
         #expect(snapshots[0].fiveHour == nil)
         #expect(snapshots[0].weekly == nil)
     }

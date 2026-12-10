@@ -65,7 +65,7 @@ actor ClaudeUsageProvider: UsageProvider {
             return [
                 UsageSnapshot.unknown(
                     provider: .claude,
-                    reason: "Claude projects directory not found",
+                    reason: ClaudeUsageParser.projectsDirectoryNotFoundReason,
                     updatedAt: currentTime
                 ),
             ]

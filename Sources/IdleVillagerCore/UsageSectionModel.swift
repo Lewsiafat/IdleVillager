@@ -16,11 +16,23 @@ public enum UsageFormatting {
         }
     }
 
+    /// 將已知的模型群組識別名稱轉為目前介面語言的顯示文字。
+    public static func localizedModelGroup(_ modelGroup: String) -> String {
+        switch modelGroup {
+        case AgyModelGroup.gemini:
+            L10n.text(.usageModelGroupGemini)
+        case AgyModelGroup.claudeGPT:
+            L10n.text(.usageModelGroupClaudeGPT)
+        default:
+            modelGroup
+        }
+    }
+
     /// 單一用量列的標題：單群組為來源名稱，多群組附上模型群組名稱（例如 `agy · Gemini`）。
     public static func rowTitle(provider: UsageProviderID, modelGroup: String?) -> String {
         let base = providerDisplayName(provider)
         if let modelGroup, !modelGroup.isEmpty {
-            return "\(base) · \(modelGroup)"
+            return "\(base) · \(localizedModelGroup(modelGroup))"
         }
         return base
     }
@@ -191,7 +203,14 @@ public struct UsageSectionModel: Hashable, Sendable {
             var resetText: String?
             var todayTokensText: String?
 
-            switch snapshot.status {
+            if snapshot.tokenStatus.isOK, let tokens = snapshot.todayTokens {
+                todayTokensText = L10n.text(.usageTodayTokens, [
+                    "tokens": UsageFormatting.tokenCount(tokens.totalTokens),
+                ])
+            }
+            let hasTodayTokens = todayTokensText != nil
+
+            switch snapshot.quotaStatus {
             case .ok:
                 statusKind = .ok
                 var quotaParts: [String] = []
@@ -230,19 +249,19 @@ public struct UsageSectionModel: Hashable, Sendable {
                     resetText = resetParts.joined(separator: " · ")
                 }
 
-                if let tokens = snapshot.todayTokens {
-                    todayTokensText = L10n.text(.usageTodayTokens, [
-                        "tokens": UsageFormatting.tokenCount(tokens.totalTokens),
-                    ])
-                }
-
             case .unknown(let reason):
                 statusKind = .unknown
-                primaryText = Self.unknownText(reason: reason) + staleSuffix
+                let baseText = hasTodayTokens
+                    ? Self.quotaUnknownText(reason: reason)
+                    : Self.unknownText(reason: reason)
+                primaryText = baseText + staleSuffix
 
             case .unavailable(let reason):
                 statusKind = .unavailable
-                primaryText = Self.unknownText(reason: reason) + staleSuffix
+                let baseText = hasTodayTokens
+                    ? Self.quotaUnknownText(reason: reason)
+                    : Self.unknownText(reason: reason)
+                primaryText = baseText + staleSuffix
             }
 
             var accessibilityParts = [title, primaryText]
@@ -268,6 +287,14 @@ public struct UsageSectionModel: Hashable, Sendable {
                 return L10n.text(.usageUnknown)
             }
             return L10n.text(.usageUnknownWithReason, ["reason": trimmed])
+        }
+
+        private static func quotaUnknownText(reason: String) -> String {
+            let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return L10n.text(.usageQuotaUnknown)
+            }
+            return L10n.text(.usageQuotaUnknownWithReason, ["reason": trimmed])
         }
     }
 

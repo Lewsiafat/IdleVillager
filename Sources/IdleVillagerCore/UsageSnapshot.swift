@@ -170,8 +170,15 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
     public var sessionTokens: [String: TokenUsage]
     /// 此快照最後確認／更新的時間（例如快取的 `fetchedAt` 或 CLI 查詢完成時間），供 Core 做過期判定。
     public var updatedAt: Date
-    /// 快照狀態（`ok`、`unknown(reason:)`、`unavailable(reason:)`）。
-    public var status: UsageStatus
+    /// 額度百分比狀態（5 小時與週額度 % 是否成功取得）。
+    public var quotaStatus: UsageStatus
+    /// Token 統計狀態（今日與各 Session token 是否成功取得）。
+    public var tokenStatus: UsageStatus
+
+    /// 額度百分比或 token 統計任一項為 `.ok` 時為 true。
+    public var hasAnyOKStatus: Bool {
+        quotaStatus.isOK || tokenStatus.isOK
+    }
 
     /// 穩定的快照識別碼，組合 `provider` 與 `modelGroup`。
     public var id: String {
@@ -189,7 +196,8 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
         todayTokens: TokenUsage? = nil,
         sessionTokens: [String: TokenUsage] = [:],
         updatedAt: Date,
-        status: UsageStatus = .ok
+        quotaStatus: UsageStatus = .ok,
+        tokenStatus: UsageStatus = .ok
     ) {
         self.provider = provider
         self.modelGroup = modelGroup?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
@@ -200,10 +208,11 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
         self.todayTokens = todayTokens
         self.sessionTokens = sessionTokens
         self.updatedAt = updatedAt
-        self.status = status
+        self.quotaStatus = quotaStatus
+        self.tokenStatus = tokenStatus
     }
 
-    /// 建立一筆 `unknown` 狀態的快照（不帶任何百分比或 token 數字）。
+    /// 建立一筆額度與 token 皆為 `unknown` 狀態的快照（不帶任何百分比或 token 數字）。
     public static func unknown(
         provider: UsageProviderID,
         modelGroup: String? = nil,
@@ -218,11 +227,12 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
             todayTokens: nil,
             sessionTokens: [:],
             updatedAt: updatedAt,
-            status: .unknown(reason: reason)
+            quotaStatus: .unknown(reason: reason),
+            tokenStatus: .unknown(reason: reason)
         )
     }
 
-    /// 建立一筆 `unavailable` 狀態的快照（不帶任何百分比或 token 數字）。
+    /// 建立一筆額度與 token 皆為 `unavailable` 狀態的快照（不帶任何百分比或 token 數字）。
     public static func unavailable(
         provider: UsageProviderID,
         modelGroup: String? = nil,
@@ -237,7 +247,8 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
             todayTokens: nil,
             sessionTokens: [:],
             updatedAt: updatedAt,
-            status: .unavailable(reason: reason)
+            quotaStatus: .unavailable(reason: reason),
+            tokenStatus: .unavailable(reason: reason)
         )
     }
 }

@@ -251,7 +251,7 @@ public struct MenuBarPresentation: Hashable, Sendable {
         guard showUsageSummary,
               let usageSnapshot,
               let urgent = usageSnapshot.mostUrgentFiveHour,
-              urgent.isFreshOK,
+              urgent.isFreshQuotaOK,
               let fiveHour = urgent.snapshot.fiveHour else {
             return nil
         }

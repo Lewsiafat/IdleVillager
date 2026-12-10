@@ -105,9 +105,9 @@ struct FakeUsageProviderTests {
         #expect(aggregate.hasAnyAvailableUsage == false)
         #expect(aggregate.mostUrgentFiveHour == nil)
         #expect(aggregate.lastUpdatedAt == nil)
-        #expect(aggregate.entries[0].snapshot.status == .unknown(reason: "No local snapshot"))
-        #expect(aggregate.entries[1].snapshot.status == .unknown(reason: "Not signed in"))
-        #expect(aggregate.entries[2].snapshot.status == .unavailable(reason: "CLI not found"))
+        #expect(aggregate.entries[0].snapshot.quotaStatus == .unknown(reason: "No local snapshot"))
+        #expect(aggregate.entries[1].snapshot.quotaStatus == .unknown(reason: "Not signed in"))
+        #expect(aggregate.entries[2].snapshot.quotaStatus == .unavailable(reason: "CLI not found"))
     }
 
     @Test func remaining100PercentWithoutResetTimeStaysOKAndConvertsToZeroUsed() async throws {
@@ -122,7 +122,7 @@ struct FakeUsageProviderTests {
                     modelGroup: "Gemini",
                     fiveHour: QuotaWindow(usedPercent: used, resetsAt: nil),
                     updatedAt: baseTime,
-                    status: .ok
+                    quotaStatus: .ok
                 ),
             ]
         )
@@ -145,7 +145,7 @@ struct FakeUsageProviderTests {
                     provider: .claude,
                     fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 55)!, resetsAt: passedReset),
                     updatedAt: baseTime,
-                    status: .ok
+                    quotaStatus: .ok
                 ),
             ]
         )
@@ -169,7 +169,7 @@ struct FakeUsageProviderTests {
                     provider: .claude,
                     fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 90)!, resetsAt: baseTime.addingTimeInterval(1800)),
                     updatedAt: staleTime,
-                    status: .ok
+                    quotaStatus: .ok
                 ),
             ]
         )
@@ -180,7 +180,7 @@ struct FakeUsageProviderTests {
                     provider: .codex,
                     fiveHour: QuotaWindow(usedPercent: UsagePercent(used: 20)!, resetsAt: baseTime.addingTimeInterval(3600)),
                     updatedAt: baseTime,
-                    status: .ok
+                    quotaStatus: .ok
                 ),
             ]
         )

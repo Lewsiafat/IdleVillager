@@ -76,7 +76,8 @@ public actor FakeUsageProvider: UsageProvider {
                     cacheReadTokens: 20_000
                 ),
                 updatedAt: now,
-                status: .ok
+                quotaStatus: .ok,
+                tokenStatus: .ok
             ),
             UsageSnapshot(
                 provider: .agy,
@@ -90,7 +91,8 @@ public actor FakeUsageProvider: UsageProvider {
                     resetsAt: now.addingTimeInterval(3 * 86_400)
                 ),
                 updatedAt: now,
-                status: .ok
+                quotaStatus: .ok,
+                tokenStatus: .unavailable(reason: AgyUsageReason.tokensNotSupported)
             ),
             UsageSnapshot(
                 provider: .agy,
@@ -104,7 +106,8 @@ public actor FakeUsageProvider: UsageProvider {
                     resetsAt: now.addingTimeInterval(3 * 86_400)
                 ),
                 updatedAt: now,
-                status: .ok
+                quotaStatus: .ok,
+                tokenStatus: .unavailable(reason: AgyUsageReason.tokensNotSupported)
             ),
             UsageSnapshot(
                 provider: .codex,
@@ -121,7 +124,8 @@ public actor FakeUsageProvider: UsageProvider {
                     outputTokens: 17_000
                 ),
                 updatedAt: now,
-                status: .ok
+                quotaStatus: .ok,
+                tokenStatus: .ok
             ),
         ]
     }
