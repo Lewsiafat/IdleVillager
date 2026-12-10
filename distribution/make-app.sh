@@ -57,6 +57,18 @@ PLIST
 
 codesign --force --deep -s - "$APP"
 
+# 偵測本機 Claude Code 設定（只讀偵測，絕不修改 ~/.claude/settings.json）。
+# 使用者會在 App 首次啟動或「設定 → 用量」同意後才由 App 備份並更新 statusLine.command。
+CLAUDE_SETTINGS="$HOME/.claude/settings.json"
+WRAPPER_PATH="$HOME/Library/Application Support/IdleVillager/claude-statusline-wrapper.sh"
+if [ -d "$HOME/.claude" ]; then
+    if [ -f "$CLAUDE_SETTINGS" ] && grep -Fq "claude-statusline-wrapper.sh" "$CLAUDE_SETTINGS" 2>/dev/null; then
+        echo "IdleVillager: detected existing Claude statusline wrapper configuration." >&2
+    else
+        echo "IdleVillager: detected ~/.claude (left ~/.claude/settings.json untouched). Enable Claude statusline in the app to show 5-hour/weekly usage." >&2
+    fi
+fi
+
 # Herdr plugin 安裝與更新每次都是全新 checkout，.build 快取不會再被用到，刪掉可省下約 186 MB。
 # 由 herdr-plugin.toml 的 [[build]] 設定 IDLEVILLAGER_CLEAN_BUILD=1；本機開發時不刪。
 if [ "${IDLEVILLAGER_CLEAN_BUILD:-0}" = "1" ]; then

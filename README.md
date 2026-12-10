@@ -65,7 +65,11 @@ herdr plugin update idlevillager
 herdr plugin uninstall idlevillager
 ```
 
-An update rebuilds the app, then automatically quits the old version and opens the new one; it reopens the app even if you had quit it before updating. Uninstalling the plugin does not quit the running app; quit it from the menu bar popover with **Quit IdleVillager** (「結束 IdleVillager」 when the interface is Traditional Chinese). Herdr keeps the installed files when it removes a plugin, under `~/.config/herdr/plugins/github-installations/`.
+An update rebuilds the app, then automatically quits the old version and opens the new one; it reopens the app even if you had quit it before updating.
+
+Before uninstalling, if you enabled Claude Code statusline quota tracking, open **Settings… -> Usage** and click **Restore Claude statusline** so `~/.claude/settings.json` is restored to its original `statusLine` setting (or has `statusLine` removed if you did not have one). If you already uninstalled the app, you can restore `~/.claude/settings.json` manually from the backup in `~/Library/Application Support/IdleVillager/` and then remove that folder.
+
+Uninstalling the plugin does not quit the running app; quit it from the menu bar popover with **Quit IdleVillager** (「結束 IdleVillager」 when the interface is Traditional Chinese). Herdr keeps the installed files when it removes a plugin, under `~/.config/herdr/plugins/github-installations/`.
 
 If you can't see the icon in the menu bar after installing, the menu bar is usually out of space: MacBooks with a notch silently hide menu bar icons that don't fit. Hold ⌘ and drag other rarely used icons out of the menu bar to make room.
 

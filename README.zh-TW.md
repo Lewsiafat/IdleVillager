@@ -65,7 +65,11 @@ herdr plugin update idlevillager
 herdr plugin uninstall idlevillager
 ```
 
-更新會重新建置，完成後自動關掉舊版、打開新版；就算你更新前已經把 App 關了，更新完也會再打開。移除 plugin 不會關掉正在執行的 App，請從選單列清單底部的「結束 IdleVillager」關閉（英文介面是 Quit IdleVillager）。Herdr 移除 plugin 時會留下安裝檔案，位置在 `~/.config/herdr/plugins/github-installations/`。
+更新會重新建置，完成後自動關掉舊版、打開新版；就算你更新前已經把 App 關了，更新完也會再打開。
+
+移除之前，如果你有啟用 Claude Code statusline 額度來源，請先打開「設定… → 用量」按「還原 Claude statusline」，讓 `~/.claude/settings.json` 放回原本的 `statusLine` 設定（原本沒有設定時會將 `statusLine` 移除）。若已經先移除了 App，可以從 `~/Library/Application Support/IdleVillager/` 內的備份檔手動還原 `~/.claude/settings.json`，再刪除該目錄。
+
+移除 plugin 不會關掉正在執行的 App，請從選單列清單底部的「結束 IdleVillager」關閉（英文介面是 Quit IdleVillager）。Herdr 移除 plugin 時會留下安裝檔案，位置在 `~/.config/herdr/plugins/github-installations/`。
 
 裝好後在選單列找不到圖示，通常是位置不夠：有瀏海的 MacBook 會把放不下的選單列圖示藏起來，而且不會告訴你。按住 ⌘ 把不常用的圖示拖出選單列，騰出位置。
 
