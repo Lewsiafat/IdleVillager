@@ -104,3 +104,40 @@
 "settings.appearance.translucentPopover" = "Translucent list background";
 "settings.appearance.translucentPopover.detail" = "The list under the menu bar lets the desktop show through, blurred. Takes effect immediately.";
 "settings.appearance.translucentPopover.reducedBySystem" = "Reduce transparency is on in System Settings, so the list stays opaque.";
+
+/* Usage */
+"usage.section.title" = "Usage";
+"usage.window.fiveHour" = "5h {percent}%";
+"usage.window.weekly" = "wk {percent}%";
+"usage.quotaUnknown" = "Quota unknown";
+"usage.unknown" = "Usage unknown";
+"usage.unknown.withReason" = "Usage unknown: {reason}";
+"usage.reset.fiveHour" = "5h reset {countdown}";
+"usage.reset.fiveHour.soon" = "5h resetting soon";
+"usage.reset.weekly" = "wk reset {date}";
+"usage.reset.weekly.soon" = "wk resetting soon";
+"usage.todayTokens" = "Today: {tokens} tokens";
+"usage.empty.noData" = "Usage unknown — no usage data available yet.";
+"usage.empty.allDisabled" = "All usage sources are turned off in Settings.";
+"usage.duration.lessThanMinute" = "less than 1 minute";
+"usage.duration.minutes.one" = "{count} minute";
+"usage.duration.minutes.other" = "{count} minutes";
+"usage.duration.hours.one" = "{count} hour";
+"usage.duration.hours.other" = "{count} hours";
+"usage.duration.hoursMinutes" = "{hours} {minutes}";
+"usage.duration.days.one" = "{count} day";
+"usage.duration.days.other" = "{count} days";
+"usage.duration.daysHours" = "{days} {hours}";
+"menuBar.accessibility.usage" = "{provider} 5-hour usage {percent}%";
+"menuBar.accessibility.usageWithReset" = "{provider} 5-hour usage {percent}%, resets in {countdown}";
+"menuBar.accessibility.usageResetSoon" = "{provider} 5-hour usage {percent}%, resetting soon";
+
+/* Usage Settings */
+"settings.usage.section" = "Usage";
+"settings.usage.enabled" = "Show usage";
+"settings.usage.menuBarSummary" = "Show usage summary in menu bar";
+"settings.usage.menuBarSummary.detail" = "Shows only the highest 5-hour usage percentage next to the Agent counts.";
+"settings.usage.providers.header" = "Sources";
+"settings.usage.pollingInterval" = "Refresh interval";
+"settings.usage.pollingInterval.minutes.one" = "{count} minute";
+"settings.usage.pollingInterval.minutes.other" = "{count} minutes";

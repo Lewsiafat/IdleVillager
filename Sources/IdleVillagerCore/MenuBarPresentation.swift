@@ -67,12 +67,42 @@ public struct MenuBarPresentation: Hashable, Sendable {
         public var id: AgentSessionID { agentSessionID }
     }
 
+    /// 選單列用量摘要徽章：只顯示最急（5 小時已用 % 最高）的來源百分比，例如 `◷ 42%`。
+    public struct UsageBadge: Hashable, Sendable {
+        /// 選單列顯示的精簡文字（例如 `◷ 42%`）。
+        public var text: String
+        /// 四捨五入後的 5 小時已用百分比（0...100）。
+        public var usedPercent: Int
+        /// 對應的來源識別碼。
+        public var provider: UsageProviderID
+        /// 對應的模型群組名稱（若無為 nil）。
+        public var modelGroup: String?
+        /// 完整無障礙文字（包含來源、窗口、已用 % 與重置倒數）。
+        public var accessibilityText: String
+
+        public init(
+            text: String,
+            usedPercent: Int,
+            provider: UsageProviderID,
+            modelGroup: String?,
+            accessibilityText: String
+        ) {
+            self.text = text
+            self.usedPercent = usedPercent
+            self.provider = provider
+            self.modelGroup = modelGroup
+            self.accessibilityText = accessibilityText
+        }
+    }
+
     /// 預設的少量角色門檻：Session 數量低於 4 個（也就是最多 3 個）時顯示角色。
     public static let defaultFewCharactersThreshold = MenuBarCharacterMode.defaultFewCharactersThreshold
 
     /// 要畫的內容。
     public var content: Content
-    /// 選單列的完整無障礙文字，狀態用字與清單相同（`NormalizedState.shortText`）。
+    /// 選單列最急 5 小時用量摘要；關閉、沒有用量資料或全部 Unknown／過期時為 nil。
+    public var usageBadge: UsageBadge?
+    /// 選單列的完整無障礙文字，狀態用字與清單相同（`NormalizedState.shortText`）；若有顯示用量摘要會一併附上。
     public var accessibilityText: String
     /// 產圖時是否使用 template 圖片，讓系統依選單列外觀自動套用明暗色。
     ///
@@ -103,15 +133,28 @@ public struct MenuBarPresentation: Hashable, Sendable {
         showDoneCount: Bool = false,
         emphasis: MenuBarAlertEmphasis = .none,
         fewCharactersThreshold: Int = MenuBarPresentation.defaultFewCharactersThreshold,
+        usageSnapshot: UsageAggregateSnapshot? = nil,
+        showUsageSummary: Bool = false,
+        now: Date? = nil,
         isBrandAssetAvailable: (String) -> Bool
     ) {
+        let badge = Self.makeUsageBadge(
+            from: usageSnapshot,
+            showUsageSummary: showUsageSummary,
+            now: now
+        )
         let characterMode = MenuBarCharacterMode(
             snapshot: snapshot,
             menuBarMode: menuBarMode,
             fewCharactersThreshold: fewCharactersThreshold
         )
         if case .characters(let items) = characterMode.display {
-            self = Self.characters(items, emphasis: emphasis, isBrandAssetAvailable: isBrandAssetAvailable)
+            self = Self.characters(
+                items,
+                emphasis: emphasis,
+                usageBadge: badge,
+                isBrandAssetAvailable: isBrandAssetAvailable
+            )
             return
         }
 
@@ -122,15 +165,17 @@ public struct MenuBarPresentation: Hashable, Sendable {
             showDoneCount: showDoneCount
         )
         usesTemplateImage = true
+        usageBadge = badge
+        let baseAccessibilityText: String
         switch summary.mode {
         case .disconnected:
             content = .disconnected(symbolName: MenuBarSummaryFormatter.disconnectedSymbolName)
-            accessibilityText = L10n.text(
+            baseAccessibilityText = L10n.text(
                 snapshot.connectionState == .reconnecting ? .connectionReconnecting : .connectionNotConnected
             )
         case .zeroAgents:
             content = .zeroAgents(text: MenuBarSummaryFormatter.zeroAgentsText)
-            accessibilityText = L10n.text(.menuBarNoAgentsAccessibility)
+            baseAccessibilityText = L10n.text(.menuBarNoAgentsAccessibility)
         case .normal:
             let visible = summary.items.filter(\.isVisible)
             content = .counts(
@@ -151,12 +196,14 @@ public struct MenuBarPresentation: Hashable, Sendable {
                 // 依設定值決定說法：開啟 Done 小計數時 Done 已在數量列上，隱藏的只剩 Error 與 Unknown。
                 parts.append(L10n.text(showDoneCount ? .menuBarHiddenWithDoneShownAccessibility : .menuBarHiddenAccessibility))
             }
-            accessibilityText = parts.joined(separator: L10n.text(.clauseSeparator))
+            baseAccessibilityText = parts.joined(separator: L10n.text(.clauseSeparator))
         }
+        accessibilityText = Self.combineAccessibility(base: baseAccessibilityText, usageBadge: badge)
     }
 
-    private init(content: Content, accessibilityText: String, usesTemplateImage: Bool) {
+    private init(content: Content, usageBadge: UsageBadge?, accessibilityText: String, usesTemplateImage: Bool) {
         self.content = content
+        self.usageBadge = usageBadge
         self.accessibilityText = accessibilityText
         self.usesTemplateImage = usesTemplateImage
     }
@@ -164,6 +211,7 @@ public struct MenuBarPresentation: Hashable, Sendable {
     private static func characters(
         _ items: [MenuBarCharacterItem],
         emphasis: MenuBarAlertEmphasis,
+        usageBadge: UsageBadge?,
         isBrandAssetAvailable: (String) -> Bool
     ) -> MenuBarPresentation {
         let cells = items.map { item in
@@ -176,7 +224,7 @@ public struct MenuBarPresentation: Hashable, Sendable {
             )
         }
         // 依序列出每個 Agent 的種類與狀態，例如「Codex 等核准，Claude 幹活中」。
-        let accessibilityText = cells
+        let baseAccessibility = cells
             .map { L10n.text(.menuBarCharacterAccessibility, ["kind": kindName($0.agentKind), "state": $0.normalizedState.shortText]) }
             .joined(separator: L10n.text(.clauseSeparator))
         let usesBrandAsset = cells.contains { cell in
@@ -184,8 +232,63 @@ public struct MenuBarPresentation: Hashable, Sendable {
         }
         return MenuBarPresentation(
             content: .characters(cells),
-            accessibilityText: accessibilityText,
+            usageBadge: usageBadge,
+            accessibilityText: combineAccessibility(base: baseAccessibility, usageBadge: usageBadge),
             usesTemplateImage: !usesBrandAsset
+        )
+    }
+
+    private static func combineAccessibility(base: String, usageBadge: UsageBadge?) -> String {
+        guard let usageBadge else { return base }
+        return [base, usageBadge.accessibilityText].joined(separator: L10n.text(.clauseSeparator))
+    }
+
+    private static func makeUsageBadge(
+        from usageSnapshot: UsageAggregateSnapshot?,
+        showUsageSummary: Bool,
+        now: Date?
+    ) -> UsageBadge? {
+        guard showUsageSummary,
+              let usageSnapshot,
+              let urgent = usageSnapshot.mostUrgentFiveHour,
+              urgent.isFreshOK,
+              let fiveHour = urgent.snapshot.fiveHour else {
+            return nil
+        }
+
+        let referenceTime = now ?? usageSnapshot.evaluatedAt
+        let percent = fiveHour.usedPercent.rounded
+        let providerLabel = UsageFormatting.rowTitle(
+            provider: urgent.snapshot.provider,
+            modelGroup: urgent.snapshot.modelGroup
+        )
+        let accessibilityText: String
+        if let remaining = fiveHour.timeUntilReset(at: referenceTime) {
+            if fiveHour.isResetPassed(at: referenceTime) {
+                accessibilityText = L10n.text(.menuBarUsageResetSoonAccessibility, [
+                    "provider": providerLabel,
+                    "percent": String(percent),
+                ])
+            } else {
+                accessibilityText = L10n.text(.menuBarUsageWithResetAccessibility, [
+                    "provider": providerLabel,
+                    "percent": String(percent),
+                    "countdown": UsageFormatting.spokenCountdown(remaining),
+                ])
+            }
+        } else {
+            accessibilityText = L10n.text(.menuBarUsageAccessibility, [
+                "provider": providerLabel,
+                "percent": String(percent),
+            ])
+        }
+
+        return UsageBadge(
+            text: "◷ \(percent)%",
+            usedPercent: percent,
+            provider: urgent.snapshot.provider,
+            modelGroup: urgent.snapshot.modelGroup,
+            accessibilityText: accessibilityText
         )
     }
 
@@ -208,6 +311,8 @@ extension MenuBarPresentation {
         settings: AppSettings,
         emphasis: MenuBarAlertEmphasis,
         fewCharactersThreshold: Int = MenuBarPresentation.defaultFewCharactersThreshold,
+        usageSnapshot: UsageAggregateSnapshot? = nil,
+        now: Date? = nil,
         isBrandAssetAvailable: (String) -> Bool
     ) {
         self.init(
@@ -217,6 +322,9 @@ extension MenuBarPresentation {
             showDoneCount: settings.showDoneCount,
             emphasis: emphasis,
             fewCharactersThreshold: fewCharactersThreshold,
+            usageSnapshot: usageSnapshot,
+            showUsageSummary: settings.usageEnabled && settings.showMenuBarUsageSummary,
+            now: now,
             isBrandAssetAvailable: isBrandAssetAvailable
         )
     }
