@@ -157,6 +157,72 @@ public struct UsageSectionModel: Hashable, Sendable {
             case unavailable
         }
 
+        /// 額度進度條的逐格漸層色：35% 綠、65% 黃、85% 紅為三個顏色點，中間線性內插；
+        /// 35% 以下維持綠色，85% 以上維持紅色。顏色只是輔助，百分比數字一律另外顯示。
+        public enum QuotaGradient {
+            public struct RGB: Hashable, Sendable {
+                public var red: Double
+                public var green: Double
+                public var blue: Double
+
+                public init(red: Double, green: Double, blue: Double) {
+                    self.red = red
+                    self.green = green
+                    self.blue = blue
+                }
+            }
+
+            public static let stops: [(percent: Double, color: RGB)] = [
+                (35, RGB(red: 0.20, green: 0.78, blue: 0.35)),
+                (65, RGB(red: 1.00, green: 0.80, blue: 0.00)),
+                (85, RGB(red: 1.00, green: 0.23, blue: 0.19)),
+            ]
+
+            /// 指定百分比位置的顏色。
+            public static func color(atPercent percent: Double) -> RGB {
+                guard let first = stops.first, let last = stops.last else {
+                    return RGB(red: 0, green: 0, blue: 0)
+                }
+                if percent <= first.percent { return first.color }
+                if percent >= last.percent { return last.color }
+                for (lower, upper) in zip(stops, stops.dropFirst()) where percent <= upper.percent {
+                    let t = (percent - lower.percent) / (upper.percent - lower.percent)
+                    return RGB(
+                        red: lower.color.red + (upper.color.red - lower.color.red) * t,
+                        green: lower.color.green + (upper.color.green - lower.color.green) * t,
+                        blue: lower.color.blue + (upper.color.blue - lower.color.blue) * t
+                    )
+                }
+                return last.color
+            }
+
+            /// 第 `index` 格（從 0 起算）的顏色，取該格的中點百分比。
+            public static func cellColor(index: Int) -> RGB {
+                let width = Double(QuotaBar.percentPerCell)
+                return color(atPercent: Double(index) * width + width / 2)
+            }
+        }
+
+        /// 一條額度進度條（5h 或週）。共 `totalCells` 格，每格 5%。
+        public struct QuotaBar: Hashable, Sendable {
+            public static let totalCells = 20
+            public static let percentPerCell = 5
+
+            /// 進度條左側的文字，例如 `5h 35%`。
+            public var label: String
+            public var usedPercent: Int
+            public var filledCells: Int
+
+            public init(label: String, usedPercent: Int) {
+                let clamped = min(max(usedPercent, 0), 100)
+                self.label = label
+                self.usedPercent = clamped
+                // 只要有用量就至少亮一格；其餘四捨五入到最近的 5%。
+                let rounded = Int((Double(clamped) / Double(Self.percentPerCell)).rounded())
+                self.filledCells = clamped > 0 ? max(1, min(rounded, Self.totalCells)) : 0
+            }
+        }
+
         public var id: String
         public var provider: UsageProviderID
         public var title: String
@@ -170,6 +236,10 @@ public struct UsageSectionModel: Hashable, Sendable {
         public var todayTokensText: String?
         /// 完整無障礙文字。
         public var accessibilityText: String
+        /// 額度進度條；只有額度狀態為 `.ok` 且有資料時才有內容。
+        public var quotaBars: [QuotaBar]
+        /// 5h 與週都是已用 0%：沒有資訊量，整列不顯示。
+        var isAllZeroQuota = false
 
         public init(
             id: String,
@@ -180,7 +250,8 @@ public struct UsageSectionModel: Hashable, Sendable {
             primaryText: String,
             resetText: String?,
             todayTokensText: String?,
-            accessibilityText: String
+            accessibilityText: String,
+            quotaBars: [QuotaBar] = []
         ) {
             self.id = id
             self.provider = provider
@@ -191,6 +262,7 @@ public struct UsageSectionModel: Hashable, Sendable {
             self.resetText = resetText
             self.todayTokensText = todayTokensText
             self.accessibilityText = accessibilityText
+            self.quotaBars = quotaBars
         }
 
         init(entry: UsageEntry, now: Date, timeZone: TimeZone) {
@@ -202,6 +274,7 @@ public struct UsageSectionModel: Hashable, Sendable {
             let primaryText: String
             var resetText: String?
             var todayTokensText: String?
+            var quotaBars: [QuotaBar] = []
 
             if snapshot.tokenStatus.isOK, let tokens = snapshot.todayTokens {
                 todayTokensText = L10n.text(.usageTodayTokens, [
@@ -214,20 +287,31 @@ public struct UsageSectionModel: Hashable, Sendable {
             case .ok:
                 statusKind = .ok
                 var quotaParts: [String] = []
-                if let fiveHour = snapshot.fiveHour {
-                    quotaParts.append(L10n.text(.usageWindowFiveHour, ["percent": String(fiveHour.usedPercent.rounded)]))
+                // 已用 0% 的視窗沒有資訊量，不顯示百分比、進度條與重置時間。
+                let fiveHourWindow = snapshot.fiveHour.flatMap { $0.usedPercent.rounded > 0 ? $0 : nil }
+                let weeklyWindow = snapshot.weekly.flatMap { $0.usedPercent.rounded > 0 ? $0 : nil }
+                let hasZeroOnlyQuota = fiveHourWindow == nil && weeklyWindow == nil
+                    && (snapshot.fiveHour != nil || snapshot.weekly != nil)
+                if let fiveHour = fiveHourWindow {
+                    let text = L10n.text(.usageWindowFiveHour, ["percent": String(fiveHour.usedPercent.rounded)])
+                    quotaParts.append(text)
+                    quotaBars.append(QuotaBar(label: text, usedPercent: fiveHour.usedPercent.rounded))
                 }
-                if let weekly = snapshot.weekly {
-                    quotaParts.append(L10n.text(.usageWindowWeekly, ["percent": String(weekly.usedPercent.rounded)]))
+                if let weekly = weeklyWindow {
+                    let text = L10n.text(.usageWindowWeekly, ["percent": String(weekly.usedPercent.rounded)])
+                    quotaParts.append(text)
+                    quotaBars.append(QuotaBar(label: text, usedPercent: weekly.usedPercent.rounded))
                 }
-                if quotaParts.isEmpty {
+                if quotaParts.isEmpty && hasZeroOnlyQuota {
+                    primaryText = staleSuffix.trimmingCharacters(in: .whitespaces)
+                } else if quotaParts.isEmpty {
                     primaryText = L10n.text(.usageQuotaUnknown) + staleSuffix
                 } else {
                     primaryText = quotaParts.joined(separator: " · ") + staleSuffix
                 }
 
                 var resetParts: [String] = []
-                if let fiveHour = snapshot.fiveHour, let remaining = fiveHour.timeUntilReset(at: now) {
+                if let fiveHour = fiveHourWindow, let remaining = fiveHour.timeUntilReset(at: now) {
                     if fiveHour.isResetPassed(at: now) {
                         resetParts.append(L10n.text(.usageResetFiveHourSoon))
                     } else {
@@ -236,7 +320,7 @@ public struct UsageSectionModel: Hashable, Sendable {
                         ]))
                     }
                 }
-                if let weekly = snapshot.weekly, let resetsAt = weekly.resetsAt {
+                if let weekly = weeklyWindow, let resetsAt = weekly.resetsAt {
                     if weekly.isResetPassed(at: now) {
                         resetParts.append(L10n.text(.usageResetWeeklySoon))
                     } else {
@@ -264,7 +348,8 @@ public struct UsageSectionModel: Hashable, Sendable {
                 primaryText = baseText + staleSuffix
             }
 
-            var accessibilityParts = [title, primaryText]
+            var accessibilityParts = [title]
+            if !primaryText.isEmpty { accessibilityParts.append(primaryText) }
             if let resetText { accessibilityParts.append(resetText) }
             if let todayTokensText { accessibilityParts.append(todayTokensText) }
 
@@ -277,8 +362,13 @@ public struct UsageSectionModel: Hashable, Sendable {
                 primaryText: primaryText,
                 resetText: resetText,
                 todayTokensText: todayTokensText,
-                accessibilityText: accessibilityParts.joined(separator: L10n.text(.clauseSeparator))
+                accessibilityText: accessibilityParts.joined(separator: L10n.text(.clauseSeparator)),
+                quotaBars: quotaBars
             )
+            if case .ok = snapshot.quotaStatus {
+                let windows = [snapshot.fiveHour, snapshot.weekly].compactMap { $0 }
+                self.isAllZeroQuota = !windows.isEmpty && windows.allSatisfy { $0.usedPercent.rounded == 0 }
+            }
         }
 
         private static func unknownText(reason: String) -> String {
@@ -337,7 +427,8 @@ public struct UsageSectionModel: Hashable, Sendable {
         }
 
         let builtRows = snapshot.entries.map { Row(entry: $0, now: referenceTime, timeZone: timeZone) }
-        self.rows = builtRows
+        // 5h 與週都是 0% 的列不顯示；空狀態文字仍以「有沒有資料」判斷，不因隱藏而變成「無資料」。
+        self.rows = builtRows.filter { !$0.isAllZeroQuota }
         self.emptyStateText = builtRows.isEmpty ? L10n.text(.usageEmptyNoData) : nil
     }
 }

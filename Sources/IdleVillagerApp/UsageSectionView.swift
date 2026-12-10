@@ -95,10 +95,20 @@ private struct UsageRowView: View {
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text(row.primaryText)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(primaryTextStyle)
-                    .lineLimit(1)
+                if row.quotaBars.isEmpty && !row.primaryText.isEmpty {
+                    Text(row.primaryText)
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(primaryTextStyle)
+                        .lineLimit(1)
+                } else if row.isStale {
+                    Text(row.primaryText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            ForEach(Array(row.quotaBars.enumerated()), id: \.offset) { _, bar in
+                QuotaBarView(bar: bar)
             }
             if let resetText = row.resetText {
                 Text(resetText)
@@ -135,5 +145,34 @@ private struct UsageRowView: View {
         case .unknown, .unavailable:
             return AnyShapeStyle(.secondary)
         }
+    }
+}
+
+/// 額度進度條：20 格、每格 5%，亮起的格子依位置套用綠、黃、紅漸層，左側同時顯示百分比文字。
+private struct QuotaBarView: View {
+    let bar: UsageSectionModel.Row.QuotaBar
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(bar.label)
+                .font(.subheadline.monospacedDigit())
+                .lineLimit(1)
+                .frame(minWidth: 72, alignment: .leading)
+            HStack(spacing: 2) {
+                ForEach(0..<UsageSectionModel.Row.QuotaBar.totalCells, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(cellStyle(index: index))
+                        .frame(height: 8)
+                }
+            }
+        }
+    }
+
+    private func cellStyle(index: Int) -> AnyShapeStyle {
+        guard index < bar.filledCells else {
+            return AnyShapeStyle(.quaternary)
+        }
+        let rgb = UsageSectionModel.Row.QuotaGradient.cellColor(index: index)
+        return AnyShapeStyle(Color(red: rgb.red, green: rgb.green, blue: rgb.blue))
     }
 }
