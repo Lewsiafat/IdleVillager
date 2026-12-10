@@ -8,11 +8,15 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 
 ### Added
 - 清單（Popover）新增獨立的「用量」區段，整合三個真實本機來源，並依來源與模型群組顯示 5 小時已用百分比與重置倒數、週已用百分比與重置日期、今日 token 數與最後更新時間：
-  - **Claude Code**：讀取 `~/.claude/projects/**/*.jsonl` 統計今日累計 token 與每 Session 今日 token（不讀取對話內容或憑證）；本機缺少 5 小時／週額度快照時，額度顯示「額度未知」與原因，同時照常顯示今日 token。
+  - **Claude Code**：讀取 `~/.claude/projects/**/*.jsonl` 統計今日累計 token 與每 Session 今日 token（不讀取對話內容或憑證），並新增免憑證的 statusline 包裝腳本（固定放置於 `~/Library/Application Support/IdleVillager/`），經使用者於首次啟動或「設定 → 用量」明確同意後備份 `~/.claude/settings.json` 並只更新 `statusLine.command`，讀取 5 小時與週已用百分比及重置時間，且隨時可一鍵還原原 `statusLine` 設定。
   - **agy（Antigravity CLI）**：透過 `agy usage --json` 讀取 Gemini 與 Claude / GPT 兩組模型的 5 小時與週額度百分比及重置時間，未登入、API Key 模式或找不到指令時標示原因。
   - **Codex**：讀取 `~/.codex/sessions/**/rollout-*.jsonl` 的 `token_count` 事件統計今日累計 token 與每 Session 今日 token（不讀取 `~/.codex/auth.json` 或對話內容）；5 小時／週額度百分比尚未整合前顯示「額度未知」與原因，同時照常顯示今日 token。
 - 選單列新增可選的「用量摘要」，只顯示額度狀態正常且未過期來源中最急（5 小時已用百分比最高）的單一百分比並附完整無障礙說明，不擠佔 Agent 狀態計數；預設關閉，可在設定視窗開啟並即時預覽。
 - 設定視窗新增「用量」區段，提供用量總開關、選單列摘要開關、Claude Code／agy／Codex 個別來源開關，以及 1 至 15 分鐘（預設 5 分鐘）的更新間隔；變更立即生效並於重啟後保留。
+
+### Changed
+- 用量區從主清單（Popover）移出，改為貼附在主面板旁的獨立側邊面板，不再佔用 Session 列表空間；開啟或關閉主面板時自動同步顯示與隱藏，依主面板在所在螢幕中線的位置自動向左右展開並夾取在螢幕可見範圍內，沿用清單背景材質，且在用量總開關關閉時不顯示。
+- 設定視窗改為 macOS 標準上方分頁，依序分為「一般」（選單列預覽、選單列、清單與提醒）、「用量」與「外觀」三個分頁，各分頁內容皆完整可見，不再因高度不足而被擠出畫面。
 
 ## [0.3.4] - 2026-11-20
 

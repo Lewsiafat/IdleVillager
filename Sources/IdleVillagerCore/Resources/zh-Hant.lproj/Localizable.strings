@@ -83,6 +83,9 @@
 "demo.waitingReason" = "等待執行指令核准";
 
 /* Settings */
+"settings.tab.general" = "一般";
+"settings.tab.usage" = "用量";
+"settings.tab.appearance" = "外觀";
 "settings.menuBar.section" = "選單列";
 "settings.menuBar.mode" = "選單列模式";
 "settings.menuBar.mode.counts" = "數量模式";
@@ -160,3 +163,27 @@
 "settings.usage.pollingInterval" = "更新間隔";
 "settings.usage.pollingInterval.minutes.one" = "{count} 分鐘";
 "settings.usage.pollingInterval.minutes.other" = "{count} 分鐘";
+
+/* Claude Statusline */
+"usage.claude.statusLine.notEnabled" = "可在設定啟用 Claude statusline";
+"usage.claude.statusLine.waitingForData" = "等待 Claude Code 回應";
+"usage.claude.statusLine.invalidSnapshot" = "額度快照無法讀取";
+"usage.claude.statusLine.stale" = "額度快照已過期";
+"usage.claude.statusLine.windowReset" = "額度窗口已重置，等待更新";
+"usage.claude.statusLine.noData" = "無額度資料";
+"settings.usage.claudeStatusLine.title" = "Claude Code statusline";
+"settings.usage.claudeStatusLine.status.enabled" = "已啟用";
+"settings.usage.claudeStatusLine.status.notEnabled" = "未啟用";
+"settings.usage.claudeStatusLine.status.wrapperMissing" = "包裝腳本遺失";
+"settings.usage.claudeStatusLine.explanation" = "為了在不碰任何憑證的情況下顯示 Claude Code 的 5 小時與週已用百分比，IdleVillager 會在 Application Support 安裝本機包裝腳本、備份 ~/.claude/settings.json，並只修改 statusLine.command。原本的 statusLine 指令（若有）會保留並原樣轉發；快照只記錄 rate_limits 的已用百分比與重置時間。";
+"settings.usage.claudeStatusLine.currentCommand" = "目前 statusLine：{command}";
+"settings.usage.claudeStatusLine.forwardedCommand" = "已轉發至原指令：{command}";
+"settings.usage.claudeStatusLine.noOriginalCommand" = "原本未設定 statusLine，還原時會移除 statusLine 欄位。";
+"settings.usage.claudeStatusLine.wrapperMissingDetail" = "~/.claude/settings.json 指向 IdleVillager 的包裝腳本，但腳本檔案不存在。你可以重新啟用或還原。";
+"settings.usage.claudeStatusLine.enableButton" = "同意並啟用 Claude statusline";
+"settings.usage.claudeStatusLine.restoreButton" = "還原 Claude statusline";
+"claudeStatusLine.consent.windowTitle" = "設定 Claude Code 用量來源";
+"claudeStatusLine.consent.heading" = "要顯示 Claude Code 的 5 小時與週額度嗎？";
+"claudeStatusLine.consent.laterButton" = "稍後再說";
+"claudeStatusLine.consent.settingsHint" = "之後隨時都可以在「設定 → 用量」啟用或還原。";
+"claudeStatusLine.error.invalidSettingsJSON" = "~/.claude/settings.json 不是有效的 JSON 物件，未進行任何修改。";

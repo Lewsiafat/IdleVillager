@@ -103,6 +103,7 @@ extension EnvironmentValues {
 /// or the system accessibility option redraws the open popover immediately.
 private struct PopoverBackgroundModifier: ViewModifier {
     let settings: AppSettings
+    let fillOpaqueBackground: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
@@ -111,9 +112,15 @@ private struct PopoverBackgroundModifier: ViewModifier {
             // The condition stays inside `background`, so switching styles never changes the identity of the
             // list itself (collapsed Tabs and the measured list height are kept).
             .background {
-                if style == .translucent {
+                switch style {
+                case .translucent:
                     BehindWindowMaterial()
                         .ignoresSafeArea()
+                case .opaque:
+                    if fillOpaqueBackground {
+                        Color(nsColor: .windowBackgroundColor)
+                            .ignoresSafeArea()
+                    }
                 }
             }
             .environment(\.popoverBackgroundStyle, style)
@@ -121,8 +128,9 @@ private struct PopoverBackgroundModifier: ViewModifier {
 }
 
 extension View {
-    /// Paints the popover background for the current settings; opaque leaves the system background untouched.
-    func popoverBackground(settings: AppSettings) -> some View {
-        modifier(PopoverBackgroundModifier(settings: settings))
+    /// Paints the popover background for the current settings; opaque leaves the system background untouched
+    /// unless `fillOpaqueBackground` is true (used by borderless side panels without a system popover backing).
+    func popoverBackground(settings: AppSettings, fillOpaqueBackground: Bool = false) -> some View {
+        modifier(PopoverBackgroundModifier(settings: settings, fillOpaqueBackground: fillOpaqueBackground))
     }
 }

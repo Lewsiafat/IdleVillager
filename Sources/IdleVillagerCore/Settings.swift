@@ -69,6 +69,7 @@ public final class AppSettings {
         public static let usageCodexEnabled = "usageProvider.codex.enabled"
         public static let showMenuBarUsageSummary = "showMenuBarUsageSummary"
         public static let usagePollingIntervalMinutes = "usagePollingIntervalMinutes"
+        public static let hasPromptedClaudeStatusLine = "hasPromptedClaudeStatusLine"
     }
 
     public static let minUsagePollingIntervalMinutes = 1
@@ -159,6 +160,11 @@ public final class AppSettings {
         }
     }
 
+    /// 是否已於首次啟動時向使用者顯示過 Claude statusline 說明與同意視窗。預設關。
+    public var hasPromptedClaudeStatusLine: Bool {
+        didSet { store.set(hasPromptedClaudeStatusLine, forKey: Key.hasPromptedClaudeStatusLine) }
+    }
+
     /// 用量輪詢間隔（秒），由 `usagePollingIntervalMinutes` 換算。
     public var usagePollingInterval: TimeInterval {
         TimeInterval(usagePollingIntervalMinutes) * 60
@@ -213,6 +219,7 @@ public final class AppSettings {
         usagePollingIntervalMinutes = Self.clampedUsagePollingIntervalMinutes(
             store.integer(forKey: Key.usagePollingIntervalMinutes) ?? Self.defaultUsagePollingIntervalMinutes
         )
+        hasPromptedClaudeStatusLine = store.bool(forKey: Key.hasPromptedClaudeStatusLine) ?? false
     }
 }
 

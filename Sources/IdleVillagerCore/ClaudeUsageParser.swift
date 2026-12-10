@@ -191,24 +191,25 @@ public enum ClaudeUsageParser {
         )
     }
 
-    /// 由今日 token 彙總建立 `UsageSnapshot`。
+    /// 由今日 token 彙總與可選的 statusline 額度評估結果建立 `UsageSnapshot`。
     ///
-    /// 本階段不包含 5 小時與週額度百分比，因此 `fiveHour` 與 `weekly` 一律為 `nil`，
-    /// `quotaStatus` 為 `.unknown(reason:)`，而 `tokenStatus` 為 `.ok`，絕不以 0% 代替額度。
+    /// 若提供 `quotaResult`，則以其中的 `fiveHour`、`weekly` 與 `quotaStatus` 填入；
+    /// 未提供時 `fiveHour` 與 `weekly` 為 `nil`、`quotaStatus` 為 `.unknown(reason:)`，絕不以 0% 代替額度。
     public static func makeSnapshot(
         from summary: ClaudeDailyUsageSummary,
         updatedAt: Date,
+        quotaResult: ClaudeStatusLineQuotaResult? = nil,
         quotaUnavailableReason: String? = nil
     ) -> UsageSnapshot {
         UsageSnapshot(
             provider: .claude,
             modelGroup: nil,
-            fiveHour: nil,
-            weekly: nil,
+            fiveHour: quotaResult?.fiveHour,
+            weekly: quotaResult?.weekly,
             todayTokens: summary.todayTokens,
             sessionTokens: summary.sessionTokens,
             updatedAt: updatedAt,
-            quotaStatus: .unknown(reason: quotaUnavailableReason ?? missingQuotaReason),
+            quotaStatus: quotaResult?.quotaStatus ?? .unknown(reason: quotaUnavailableReason ?? missingQuotaReason),
             tokenStatus: .ok
         )
     }
