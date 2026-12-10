@@ -146,9 +146,9 @@
 | 來源 | 已驗證 | 結果 |
 | --- | --- | --- |
 | Claude Code 今日 token | 本機 3091 個 JSONL 檔實測 | App 算出的今日總 token 與另以 Python 獨立統計的結果一致 |
-| Claude Code 5 小時／週 % | 尚未驗證 | 需在 App 同意啟用 statusline 包裝腳本，並等 Claude Code Session 收到回應後，與 `/usage` 對照 |
+| Claude Code 5 小時／週 % | 使用者同意啟用 statusline 包裝腳本後對照 `/usage` | 使用者確認數字正常 |
 | agy | `agy` 1.5.27 實跑 `agy usage --json` | 正常與未登入兩種輸出格式皆與解析器一致；使用者確認面板顯示 Gemini 與 Claude / GPT 兩組 |
 | Codex 今日 token | `codex-cli` 0.175.0（ChatGPT 登入）實跑一次請求 | 面板顯示今日 token；數字含快取讀取，因此大於 Codex 畫面上的「tokens used」 |
 | Codex 額度 | 同上，free 方案 | rollout 的 `rate_limits` 只有 30 天窗口（`window_minutes` 43200），已用 1% 時面板顯示「30 天 1%」進度條 |
 
-尚未完成的對照：App 顯示的百分比尚未與官方 `/usage` 或網頁 dashboard 逐項比對；Codex 的 5 小時與週窗口需要付費方案才能實測。
+使用者於 2026-12-11 確認 App 顯示的百分比與官方數字一致。Codex 的 5 小時與週窗口需要付費方案，這台機器無法實測，解析邏輯由單元測試涵蓋。
