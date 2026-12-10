@@ -2,11 +2,44 @@ import AppKit
 import SwiftUI
 import IdleVillagerCore
 
-/// 設定視窗內容，使用 macOS 標準的分組表單樣式。分組順序為選單列預覽、選單列、清單與提醒、外觀。
+/// 設定視窗的分頁識別：一般、用量、外觀。
+private enum SettingsTab: Hashable {
+    case general
+    case usage
+    case appearance
+}
+
+/// 設定視窗內容，採 macOS 標準上方分頁（一般、用量、外觀），各分頁使用分組表單樣式。
 struct SettingsView: View {
     @Bindable var settings: AppSettings
+    @State private var selectedTab: SettingsTab = .general
 
     var body: some View {
+        TabView(selection: $selectedTab) {
+            generalTab
+                .tabItem {
+                    Label(L10n.text(.settingsTabGeneral), systemImage: "gearshape")
+                }
+                .tag(SettingsTab.general)
+
+            usageTab
+                .tabItem {
+                    Label(L10n.text(.settingsTabUsage), systemImage: "chart.bar")
+                }
+                .tag(SettingsTab.usage)
+
+            appearanceTab
+                .tabItem {
+                    Label(L10n.text(.settingsTabAppearance), systemImage: "paintbrush")
+                }
+                .tag(SettingsTab.appearance)
+        }
+        // 介面語言改變時重建整個分頁與表單，分頁名稱、所有標題與說明才會換成新語言。
+        // selectedTab 存在 SettingsView 的 State，重建 TabView 時會維持目前分頁。
+        .id(settings.language)
+    }
+
+    private var generalTab: some View {
         Form {
             MenuBarPreviewSection(settings: settings)
             Section(L10n.text(.settingsMenuBarSection)) {
@@ -18,12 +51,26 @@ struct SettingsView: View {
                 Toggle(L10n.text(.settingsShowDoneCount), isOn: $settings.showDoneCount)
             }
             BehaviorSettingsSection(settings: settings)
+        }
+        .formStyle(.grouped)
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var usageTab: some View {
+        Form {
             UsageSettingsSection(settings: settings)
+        }
+        .formStyle(.grouped)
+        .frame(width: 420)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var appearanceTab: some View {
+        Form {
             AppearanceSettingsSection(settings: settings)
         }
         .formStyle(.grouped)
-        // 介面語言改變時重建整個表單，所有標題與說明才會換成新語言。
-        .id(settings.language)
         .frame(width: 420)
         .fixedSize(horizontal: false, vertical: true)
     }

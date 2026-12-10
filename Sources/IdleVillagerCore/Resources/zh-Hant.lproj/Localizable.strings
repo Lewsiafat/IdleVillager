@@ -83,6 +83,9 @@
 "demo.waitingReason" = "等待執行指令核准";
 
 /* Settings */
+"settings.tab.general" = "一般";
+"settings.tab.usage" = "用量";
+"settings.tab.appearance" = "外觀";
 "settings.menuBar.section" = "選單列";
 "settings.menuBar.mode" = "選單列模式";
 "settings.menuBar.mode.counts" = "數量模式";

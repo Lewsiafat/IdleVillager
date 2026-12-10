@@ -87,6 +87,9 @@ public enum L10nKey: String, CaseIterable, Hashable, Sendable {
     case demoWaitingReason = "demo.waitingReason"
 
     // MARK: Settings
+    case settingsTabGeneral = "settings.tab.general"
+    case settingsTabUsage = "settings.tab.usage"
+    case settingsTabAppearance = "settings.tab.appearance"
     case settingsMenuBarSection = "settings.menuBar.section"
     case settingsMenuBarMode = "settings.menuBar.mode"
     case settingsModeCounts = "settings.menuBar.mode.counts"
