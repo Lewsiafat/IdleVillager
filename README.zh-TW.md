@@ -73,6 +73,20 @@ herdr plugin uninstall idlevillager
 
 裝好後在選單列找不到圖示，通常是位置不夠：有瀏海的 MacBook 會把放不下的選單列圖示藏起來，而且不會告訴你。按住 ⌘ 把不常用的圖示拖出選單列，騰出位置。
 
+## 用量面板
+
+清單旁邊會多一塊用量面板，顯示你的 AI 額度用了多少。它跟清單一起打開、一起關閉，而且會開在清單比較有空間的那一側，不會擠到 Agent 清單。
+
+額度是跟著帳號走的，不屬於單一 Session，所以面板是依來源和模型群組各列一行：
+
+- **Claude Code**：今日 token 來自 Claude Code 的本機 Session 紀錄。5 小時和週已用百分比需要多一個步驟：IdleVillager 會在第一次啟動時，或在「設定… → 用量」問你一次，可不可以在 Claude Code 的 statusline 前面加一個小小的包裝腳本。這個腳本只存額度百分比和重置時間，然後照原樣執行你原本的 statusline 指令。隨時可以按「還原 Claude statusline」改回來。這兩個數字只有 Pro、Max、Ultra 方案才有，而且要等某個 Claude Code Session 收到回應之後才會出現。
+- **agy（Antigravity CLI）**：透過 `agy usage --json` 讀取 Gemini 與 Claude / GPT 兩組的 5 小時和週額度。
+- **Codex**：今日 token 和額度都來自 Codex 的本機 Session 紀錄。依方案不同，額度會是 5 小時、週或 30 天。
+
+每個額度是一條 20 格的進度條，一格 5%，顏色從綠色漸漸變成黃色（65%）再變成紅色（85% 以上），旁邊同時寫出百分比。用了 0% 的額度不顯示；某個來源的額度全部都是 0% 時，整列都不顯示。拿不到數字的時候，會寫 Unknown 並附上原因，不會顯示 0%。
+
+IdleVillager 只讀 token 數、百分比和重置時間，不讀你的對話、Prompt、API Key 或登入憑證。它到底讀了哪些檔案和欄位，寫在 [`docs/10-usage-privacy.md`](docs/10-usage-privacy.md)。
+
 ## 設定
 
 打開選單列的清單，按底部的「設定…」，或是在清單開著的時候按 ⌘ 加逗號。改了馬上生效，下次開 App 也會記得。
@@ -81,7 +95,7 @@ herdr plugin uninstall idlevillager
 
 <p align="center"><img src="docs/images/settings.zh-TW.png" alt="IdleVillager 的設定視窗：最上面是選單列預覽，下面分成選單列、清單與提醒、外觀三組選項" width="420"></p>
 
-最上面的「選單列預覽」會用示範資料，照你現在的設定畫出選單列的樣子。
+設定分成「一般」、「用量」、「外觀」三個分頁。「一般」最上面的「選單列預覽」會用示範資料，照你現在的設定畫出選單列的樣子。
 
 **選單列**
 
@@ -95,6 +109,14 @@ herdr plugin uninstall idlevillager
 - **播放角色動畫**：預設開啟。關掉之後小村民只擺固定的姿勢，不會動，和 macOS 開了「減少動態效果」時一樣。
 - **低干擾提醒**：預設開啟。就是多一個 Agent 開始等你核准時，選單列亮起來的那三秒。關掉之後選單列就不會亮。
 
+**用量**
+
+- **顯示用量**：預設開啟。關掉之後完全不顯示用量面板。
+- **在選單列顯示用量摘要**：預設關閉。打開之後，會在 Agent 數量旁邊顯示最急的那一個 5 小時已用百分比。
+- **資料來源**：Claude Code、agy、Codex 可以各自開關。
+- **更新間隔**：1 到 15 分鐘，預設 5 分鐘。
+- **Claude Code statusline**：啟用或還原[用量面板](#用量面板)提到的包裝腳本。
+
 **外觀**
 
 - **語言**：English（預設）或繁體中文。
@@ -102,7 +124,7 @@ herdr plugin uninstall idlevillager
 
 ## 最近更新
 
-[v0.3.4](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.4)（2026-11-20）重寫了這份 README，切換介面語言時也會保留清單的 Tab 收合狀態。前一版 [v0.3.3](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.3)（2026-11-14）修掉一個當機問題：清單打開過之後，只要有 Agent 的狀態改變，App 可能整個當掉並從選單列消失。v0.3.2 特別容易遇到，還在用的話建議更新。每一版改了什麼都記在 [`CHANGELOG.md`](CHANGELOG.md)。
+[v0.4.0](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.4.0)（2026-12-11）新增[用量面板](#用量面板)，在清單旁邊顯示 Claude Code、agy、Codex 的 5 小時、週或 30 天額度與今日 token，設定也改成三個分頁。[v0.3.4](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.4)（2026-11-20）重寫了這份 README，切換介面語言時也會保留清單的 Tab 收合狀態。前一版 [v0.3.3](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.3)（2026-11-14）修掉一個當機問題：清單打開過之後，只要有 Agent 的狀態改變，App 可能整個當掉並從選單列消失。v0.3.2 特別容易遇到，還在用的話建議更新。每一版改了什麼都記在 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ## 商標
 

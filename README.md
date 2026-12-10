@@ -73,13 +73,27 @@ Uninstalling the plugin does not quit the running app; quit it from the menu bar
 
 If you can't see the icon in the menu bar after installing, the menu bar is usually out of space: MacBooks with a notch silently hide menu bar icons that don't fit. Hold ⌘ and drag other rarely used icons out of the menu bar to make room.
 
+## Usage panel
+
+Next to the list, IdleVillager shows how much of your AI quota you have used. The usage panel opens and closes together with the list, on whichever side of it has more room, so it never takes space away from your agents.
+
+Quota belongs to your account, not to a single session, so the panel lists one row per source and model group:
+
+- **Claude Code**: today's tokens, read from Claude Code's local session logs. The 5-hour and weekly percentages need one extra step: IdleVillager asks once, on first launch or under **Settings… → Usage**, whether it may add a small wrapper script in front of your Claude Code statusline. The wrapper saves only the quota percentages and reset times, then runs your original statusline command unchanged. You can undo it at any time with **Restore Claude statusline**. These numbers appear only on Pro, Max, and Ultra plans, after a Claude Code session has received a response.
+- **agy (Antigravity CLI)**: 5-hour and weekly quota for the Gemini and Claude / GPT groups, from `agy usage --json`.
+- **Codex**: today's tokens and your quota, read from Codex's local session logs. Depending on your plan this is a 5-hour, weekly, or 30-day window.
+
+Each quota is a 20-step bar, 5% per step, shaded from green through yellow (65%) to red (85% and up), with the percentage written next to it. A window at 0% is hidden, and a source with every window at 0% is left out entirely. When IdleVillager can't get a number, it says Unknown and gives the reason instead of showing 0%.
+
+IdleVillager reads only token counts, percentages, and reset times. It never reads your conversations, prompts, API keys, or login tokens; see [`docs/10-usage-privacy.md`](docs/10-usage-privacy.md) for exactly which files and fields it touches.
+
 ## Settings
 
 Open the list from the menu bar and click **Settings…** at the bottom, or press ⌘, while the list is open. Changes apply right away, and IdleVillager remembers them the next time it starts.
 
 <p align="center"><img src="docs/images/settings.png" alt="The IdleVillager Settings window: a menu bar preview at the top, then three groups of options named Menu Bar, List &amp; Alerts, and Appearance" width="420"></p>
 
-The **Menu Bar Preview** at the top draws the menu bar the way your current choices would make it look, using demo data.
+Settings has three tabs: **General**, **Usage**, and **Appearance**. The **Menu Bar Preview** at the top of General draws the menu bar the way your current choices would make it look, using demo data.
 
 **Menu Bar**
 
@@ -93,6 +107,14 @@ The **Menu Bar Preview** at the top draws the menu bar the way your current choi
 - **Play character animations**: on by default. Turn it off and the villagers hold a still pose, the same as when Reduce Motion is on in macOS.
 - **Subtle alerts**: on by default. This is the three-second highlight in the menu bar when one more agent starts waiting for approval. Turn it off and the menu bar never lights up.
 
+**Usage**
+
+- **Show usage**: on by default. Turn it off to hide the usage panel completely.
+- **Show usage summary in menu bar**: off by default. Turn it on to show the single most urgent 5-hour percentage next to the agent counts.
+- **Sources**: turn Claude Code, agy, and Codex on or off one by one.
+- **Refresh interval**: 1 to 15 minutes, 5 by default.
+- **Claude Code statusline**: enable or restore the wrapper described in [Usage panel](#usage-panel).
+
 **Appearance**
 
 - **Language**: English (the default) or 繁體中文.
@@ -100,7 +122,7 @@ The **Menu Bar Preview** at the top draws the menu bar the way your current choi
 
 ## What's new
 
-[v0.3.4](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.4) (2026-11-20) rewrites this README and keeps the list's collapsed tabs when you switch the interface language. The release before it, [v0.3.3](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.3) (2026-11-14), fixes a crash: once the list had been opened, any agent changing state could take the whole app down and make it vanish from the menu bar. v0.3.2 was hit especially often, so update if you're still on it. Every version's changes are in [`CHANGELOG.md`](CHANGELOG.md).
+[v0.4.0](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.4.0) (2026-12-11) adds the [usage panel](#usage-panel): 5-hour, weekly, or 30-day quota and today's tokens for Claude Code, agy, and Codex, right next to the list. Settings is now split into three tabs. [v0.3.4](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.4) (2026-11-20) rewrites this README and keeps the list's collapsed tabs when you switch the interface language. The release before it, [v0.3.3](https://github.com/Lewsiafat/IdleVillager/releases/tag/v0.3.3) (2026-11-14), fixes a crash: once the list had been opened, any agent changing state could take the whole app down and make it vanish from the menu bar. v0.3.2 was hit especially often, so update if you're still on it. Every version's changes are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Trademarks
 

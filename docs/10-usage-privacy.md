@@ -138,3 +138,17 @@
 - [ ] 單元測試的 fixture 皆為合成或去識別化的最小用量資料，不含任何真實對話紀錄或敏感識別碼。
 - [ ] 任一來源缺少檔案、指令不存在或欄位不足時，系統依規則顯示 `Unknown` 並標註原因，不猜測數值，也不影響其他兩個來源的正常顯示。
 - [ ] 若實作過程發現必須讀取憑證才能取得 5 小時或週已用百分比，已停止該部分實作並另開討論，而非自行決定。
+
+## Mac 實機驗證紀錄（2026-12-11，#82）
+
+環境：macOS（Darwin 27.2）、Xcode 27.2、開發版 App（`swift build` 後直接執行）。
+
+| 來源 | 已驗證 | 結果 |
+| --- | --- | --- |
+| Claude Code 今日 token | 本機 3091 個 JSONL 檔實測 | App 算出的今日總 token 與另以 Python 獨立統計的結果一致 |
+| Claude Code 5 小時／週 % | 尚未驗證 | 需在 App 同意啟用 statusline 包裝腳本，並等 Claude Code Session 收到回應後，與 `/usage` 對照 |
+| agy | `agy` 1.5.27 實跑 `agy usage --json` | 正常與未登入兩種輸出格式皆與解析器一致；使用者確認面板顯示 Gemini 與 Claude / GPT 兩組 |
+| Codex 今日 token | `codex-cli` 0.175.0（ChatGPT 登入）實跑一次請求 | 面板顯示今日 token；數字含快取讀取，因此大於 Codex 畫面上的「tokens used」 |
+| Codex 額度 | 同上，free 方案 | rollout 的 `rate_limits` 只有 30 天窗口（`window_minutes` 43200），已用 1% 時面板顯示「30 天 1%」進度條 |
+
+尚未完成的對照：App 顯示的百分比尚未與官方 `/usage` 或網頁 dashboard 逐項比對；Codex 的 5 小時與週窗口需要付費方案才能實測。

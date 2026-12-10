@@ -6,18 +6,20 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
-- Codex 用量顯示額度百分比：從 rollout 紀錄的 `rate_limits` 讀取，依窗口長度顯示 5 小時、週或 30 天（free 方案）已用 % 與重置日期，不需讀取任何憑證。
-- 清單（Popover）新增獨立的「用量」區段，整合三個真實本機來源，並依來源與模型群組顯示 5 小時已用百分比與重置倒數、週已用百分比與重置日期、今日 token 數與最後更新時間：
-  - **Claude Code**：讀取 `~/.claude/projects/**/*.jsonl` 統計今日累計 token 與每 Session 今日 token（不讀取對話內容或憑證），並新增免憑證的 statusline 包裝腳本（固定放置於 `~/Library/Application Support/IdleVillager/`），經使用者於首次啟動或「設定 → 用量」明確同意後備份 `~/.claude/settings.json` 並只更新 `statusLine.command`，讀取 5 小時與週已用百分比及重置時間，且隨時可一鍵還原原 `statusLine` 設定。
-  - **agy（Antigravity CLI）**：透過 `agy usage --json` 讀取 Gemini 與 Claude / GPT 兩組模型的 5 小時與週額度百分比及重置時間，未登入、API Key 模式或找不到指令時標示原因。
-  - **Codex**：讀取 `~/.codex/sessions/**/rollout-*.jsonl` 的 `token_count` 事件統計今日累計 token 與每 Session 今日 token（不讀取 `~/.codex/auth.json` 或對話內容）；5 小時／週額度百分比尚未整合前顯示「額度未知」與原因，同時照常顯示今日 token。
-- 選單列新增可選的「用量摘要」，只顯示額度狀態正常且未過期來源中最急（5 小時已用百分比最高）的單一百分比並附完整無障礙說明，不擠佔 Agent 狀態計數；預設關閉，可在設定視窗開啟並即時預覽。
-- 設定視窗新增「用量」區段，提供用量總開關、選單列摘要開關、Claude Code／agy／Codex 個別來源開關，以及 1 至 15 分鐘（預設 5 分鐘）的更新間隔；變更立即生效並於重啟後保留。
+- 新增用量面板：貼在清單旁邊，跟清單一起開關，並依清單在螢幕中線的哪一側，自動往另一側展開，不佔用 Agent 清單的空間。依來源與模型群組各列一行，顯示 5 小時、週或 30 天已用百分比與重置時間，以及今日 token。
+  - **Claude Code**：今日 token 來自本機 Session 紀錄。5 小時與週已用百分比透過 statusline 包裝腳本取得，必須在第一次啟動或「設定 → 用量」明確同意後才會啟用；啟用前會先備份 `~/.claude/settings.json`，只改 `statusLine`，原本的 statusline 照常執行，隨時可一鍵還原。
+  - **agy（Antigravity CLI）**：透過 `agy usage --json` 顯示 Gemini 與 Claude / GPT 兩組的 5 小時與週額度；未登入、API Key 模式或找不到指令時顯示原因。
+  - **Codex**：今日 token 與額度都來自本機 Session 紀錄，依方案顯示 5 小時、週或 30 天額度。
+- 額度以 20 格漸層進度條顯示（每格 5%，65% 起轉黃、85% 起轉紅），旁邊同時寫出百分比。已用 0% 的額度不顯示，所有額度都是 0% 的來源整列不顯示；拿不到數字時顯示 Unknown 與原因，不顯示 0%。
+- 選單列新增可選的用量摘要，只顯示最急的 5 小時已用百分比，預設關閉。
+- 設定新增用量選項：總開關、選單列摘要、三個來源各自的開關，以及 1 到 15 分鐘（預設 5 分鐘）的更新間隔。
+- 全程只讀 token 數、百分比與重置時間，不讀對話內容、Prompt、API Key 或登入憑證。
 
 ### Changed
-- 用量區從主清單（Popover）移出，改為貼附在主面板旁的獨立側邊面板，不再佔用 Session 列表空間；開啟或關閉主面板時自動同步顯示與隱藏，依主面板在所在螢幕中線的位置自動向左右展開並夾取在螢幕可見範圍內，沿用清單背景材質，且在用量總開關關閉時不顯示。
-- 設定視窗改為 macOS 標準上方分頁，依序分為「一般」（選單列預覽、選單列、清單與提醒）、「用量」與「外觀」三個分頁，各分頁內容皆完整可見，不再因高度不足而被擠出畫面。
+- 設定視窗改成「一般」、「用量」、「外觀」三個分頁，底部的選項不會再被擠出畫面。
 
 ## [0.3.4] - 2026-11-20
 
@@ -95,7 +97,9 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 - 打包成 `.app` 後找不到資源 bundle 時會閃退：改用 `ResourceBundleLocator` 依序查找 `Contents/Resources` 等位置，找不到時改畫 Generic 角色。
 - 更新 plugin 後同時出現兩個 App：啟動前會先結束其他路徑的舊版 App。
 
-[Unreleased]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.4...v0.4.0
+[0.3.4]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.0...v0.3.1
