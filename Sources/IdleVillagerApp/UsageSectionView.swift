@@ -35,7 +35,7 @@ struct UsageSectionView: View {
                 Divider()
                 if let emptyStateText = model.emptyStateText {
                     Text(emptyStateText)
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.horizontal, 12)
@@ -65,14 +65,14 @@ struct UsageSectionView: View {
     private func header(_ model: UsageSectionModel, now: Date) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "gauge.with.dots.needle.33percent")
-                .font(.caption.weight(.semibold))
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(model.title)
                 .font(.headline)
             Spacer()
             Text(model.lastUpdatedText(now: now))
-                .font(.caption2)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .help(model.lastUpdatedAt.map { $0.formatted(date: .abbreviated, time: .standard) } ?? "")
         }
@@ -92,23 +92,23 @@ private struct UsageRowView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(row.title)
-                    .font(.caption.weight(.semibold))
+                    .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Text(row.primaryText)
-                    .font(.caption.monospacedDigit())
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(primaryTextStyle)
                     .lineLimit(1)
             }
             if let resetText = row.resetText {
                 Text(resetText)
-                    .font(.caption2.monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             if let todayTokensText = row.todayTokensText {
                 Text(todayTokensText)
-                    .font(.caption2.monospacedDigit())
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
