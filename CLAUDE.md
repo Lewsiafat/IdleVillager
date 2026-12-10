@@ -29,6 +29,7 @@ macOS 選單列工具：監控多個 AI Agent（Claude Code、Codex、Gemini）�
 - `docs/04-assets-animation.md`、`docs/07-brand-identity.md`：角色、道具、動畫與命名規範。
 - `docs/05-herdr-integration.md`：Herdr 整合待驗證清單，**不是已確認的 API 文件**。
 - `docs/06-architecture-decisions.md`：模組邊界與核心決策。
+- `docs/10-usage-privacy.md`：用量顯示（Claude Code、agy、Codex）的隱私邊界、允許讀取欄位、禁止事項與 code review 共同驗收清單。
 - `planning/roadmap.md`、`planning/open-questions.md`：階段目標與尚未確認的問題。
 
 ## 硬性規則
