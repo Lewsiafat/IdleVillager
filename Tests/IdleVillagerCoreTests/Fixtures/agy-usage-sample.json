@@ -1,0 +1,55 @@
+{
+  "conversation_id": "synthetic-conversation-id-ignored",
+  "status": "SUCCESS",
+  "response": "Synthetic text response that must be ignored by the parser",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "command": {
+    "name": "usage",
+    "data": {
+      "description": "Synthetic quota description",
+      "groups": [
+        {
+          "name": "Gemini Models",
+          "description": "Synthetic Gemini model group",
+          "buckets": [
+            {
+              "id": "gemini-weekly",
+              "name": "Weekly Limit Remaining",
+              "description": "Synthetic weekly bucket",
+              "window": "weekly",
+              "remaining_fraction": 0.8510862588882446,
+              "reset_time": "2026-12-14T08:00:54Z"
+            },
+            {
+              "id": "gemini-5h",
+              "name": "Five Hour Limit Remaining",
+              "description": "Synthetic 5h bucket",
+              "window": "5h",
+              "remaining_fraction": 0.9175992012023926,
+              "reset_time": "2026-12-10T07:13:13Z"
+            }
+          ]
+        },
+        {
+          "name": "Claude and GPT models",
+          "description": "Synthetic 3P model group",
+          "buckets": [
+            {
+              "id": "3p-weekly",
+              "name": "Weekly Limit Remaining",
+              "window": "weekly",
+              "remaining_fraction": 1
+            },
+            {
+              "id": "3p-5h",
+              "name": "Five Hour Limit Remaining",
+              "window": "5h",
+              "remaining_fraction": 1
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

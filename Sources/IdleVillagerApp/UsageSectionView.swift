@@ -1,0 +1,113 @@
+import SwiftUI
+import IdleVillagerCore
+
+/// Popover 獨立用量區：完全渲染 Core 的 `UsageSectionModel`，不自行推論百分比、重置倒數或過期狀態。
+struct UsageSectionView: View {
+    let usageSnapshot: UsageAggregateSnapshot
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.popoverBackgroundStyle) private var backgroundStyle
+
+    var body: some View {
+        // 每 10 秒重繪一次，讓「最後更新 x 分鐘前」與重置倒數保持準確。
+        TimelineView(.periodic(from: .now, by: 10)) { context in
+            let model = UsageSectionModel(
+                snapshot: usageSnapshot,
+                settings: settings,
+                now: context.date
+            )
+            if model.isVisible {
+                VStack(alignment: .leading, spacing: 6) {
+                    header(model, now: context.date)
+                    if let emptyStateText = model.emptyStateText {
+                        Text(emptyStateText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(model.rows) { row in
+                                UsageRowView(row: row)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background {
+                    if let backing = backgroundStyle.workspaceCardBackingOpacity {
+                        Rectangle().fill(.background.opacity(backing * 0.5))
+                    }
+                }
+                Divider()
+            }
+        }
+    }
+
+    private func header(_ model: UsageSectionModel, now: Date) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "gauge.with.dots.needle.33percent")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(model.title)
+                .font(.subheadline.weight(.semibold))
+            Spacer()
+            Text(model.lastUpdatedText(now: now))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .help(model.lastUpdatedAt.map { $0.formatted(date: .abbreviated, time: .standard) } ?? "")
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 用量區中的單一列（一個來源或模型群組）。
+private struct UsageRowView: View {
+    let row: UsageSectionModel.Row
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(row.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(row.primaryText)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(primaryTextStyle)
+                    .lineLimit(1)
+            }
+            if let resetText = row.resetText {
+                Text(resetText)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if let todayTokensText = row.todayTokensText {
+                Text(todayTokensText)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(.quaternary.opacity(0.6))
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.accessibilityText)
+    }
+
+    private var primaryTextStyle: AnyShapeStyle {
+        switch row.statusKind {
+        case .ok:
+            return row.isStale ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)
+        case .unknown, .unavailable:
+            return AnyShapeStyle(.secondary)
+        }
+    }
+}

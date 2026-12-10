@@ -24,3 +24,14 @@ extension StoreSnapshot {
         )
     }
 }
+
+extension UsageAggregateSnapshot {
+    /// 設定視窗「選單列預覽」用的示範用量快照，讓開啟或關閉「在選單列顯示用量摘要」時能即時預覽效果。
+    public static func menuBarPreview(at now: Date = Date()) -> UsageAggregateSnapshot {
+        UsageAggregator.aggregate(
+            snapshots: FakeUsageProvider.demoSnapshots(at: now),
+            at: now,
+            staleThreshold: UsageAggregator.defaultStaleThreshold
+        )
+    }
+}

@@ -23,9 +23,12 @@ public enum SortRule: String, CaseIterable, Hashable, Sendable {
 public protocol SettingsStore: AnyObject {
     /// 讀取布林值；從未寫入過時回傳 nil。
     func bool(forKey key: String) -> Bool?
+    /// 讀取整數值；從未寫入過時回傳 nil。
+    func integer(forKey key: String) -> Int?
     /// 讀取字串；從未寫入過時回傳 nil。
     func string(forKey key: String) -> String?
     func set(_ value: Bool, forKey key: String)
+    func set(_ value: Int, forKey key: String)
     func set(_ value: String, forKey key: String)
 }
 
@@ -36,8 +39,10 @@ public final class InMemorySettingsStore: SettingsStore {
     public init() {}
 
     public func bool(forKey key: String) -> Bool? { values[key] as? Bool }
+    public func integer(forKey key: String) -> Int? { values[key] as? Int }
     public func string(forKey key: String) -> String? { values[key] as? String }
     public func set(_ value: Bool, forKey key: String) { values[key] = value }
+    public func set(_ value: Int, forKey key: String) { values[key] = value }
     public func set(_ value: String, forKey key: String) { values[key] = value }
 }
 
@@ -58,6 +63,20 @@ public final class AppSettings {
         public static let lowDistractionAlerts = "lowDistractionAlerts"
         public static let translucentPopoverBackground = "translucentPopoverBackground"
         public static let language = "language"
+        public static let usageEnabled = "usageEnabled"
+        public static let usageClaudeEnabled = "usageProvider.claude.enabled"
+        public static let usageAgyEnabled = "usageProvider.agy.enabled"
+        public static let usageCodexEnabled = "usageProvider.codex.enabled"
+        public static let showMenuBarUsageSummary = "showMenuBarUsageSummary"
+        public static let usagePollingIntervalMinutes = "usagePollingIntervalMinutes"
+    }
+
+    public static let minUsagePollingIntervalMinutes = 1
+    public static let maxUsagePollingIntervalMinutes = 15
+    public static let defaultUsagePollingIntervalMinutes = 5
+
+    public static func clampedUsagePollingIntervalMinutes(_ minutes: Int) -> Int {
+        min(max(minutes, minUsagePollingIntervalMinutes), maxUsagePollingIntervalMinutes)
     }
 
     /// 值為 0 的類別也固定顯示在選單列。預設關。
@@ -104,6 +123,75 @@ public final class AppSettings {
         didSet { store.set(language.rawValue, forKey: Key.language) }
     }
 
+    /// 用量顯示總開關。預設開；關閉時不輪詢也不顯示用量。
+    public var usageEnabled: Bool {
+        didSet { store.set(usageEnabled, forKey: Key.usageEnabled) }
+    }
+
+    /// 是否啟用 Claude Code 用量來源。預設開。
+    public var usageClaudeEnabled: Bool {
+        didSet { store.set(usageClaudeEnabled, forKey: Key.usageClaudeEnabled) }
+    }
+
+    /// 是否啟用 agy 用量來源。預設開。
+    public var usageAgyEnabled: Bool {
+        didSet { store.set(usageAgyEnabled, forKey: Key.usageAgyEnabled) }
+    }
+
+    /// 是否啟用 Codex 用量來源。預設開。
+    public var usageCodexEnabled: Bool {
+        didSet { store.set(usageCodexEnabled, forKey: Key.usageCodexEnabled) }
+    }
+
+    /// 是否在選單列顯示最急的 5 小時用量摘要。預設關。
+    public var showMenuBarUsageSummary: Bool {
+        didSet { store.set(showMenuBarUsageSummary, forKey: Key.showMenuBarUsageSummary) }
+    }
+
+    /// 用量輪詢更新間隔（分鐘），允許範圍 1–15 分鐘，預設 5 分鐘。
+    public var usagePollingIntervalMinutes: Int {
+        didSet {
+            let clamped = Self.clampedUsagePollingIntervalMinutes(usagePollingIntervalMinutes)
+            if usagePollingIntervalMinutes != clamped {
+                usagePollingIntervalMinutes = clamped
+            }
+            store.set(clamped, forKey: Key.usagePollingIntervalMinutes)
+        }
+    }
+
+    /// 用量輪詢間隔（秒），由 `usagePollingIntervalMinutes` 換算。
+    public var usagePollingInterval: TimeInterval {
+        TimeInterval(usagePollingIntervalMinutes) * 60
+    }
+
+    /// 目前所有已啟用的用量來源集合；若用量總開關關閉，一律回傳空集合。
+    public var enabledUsageProviders: Set<UsageProviderID> {
+        guard usageEnabled else { return [] }
+        var result: Set<UsageProviderID> = []
+        if usageClaudeEnabled { result.insert(.claude) }
+        if usageAgyEnabled { result.insert(.agy) }
+        if usageCodexEnabled { result.insert(.codex) }
+        return result
+    }
+
+    /// 查詢指定用量來源的個別開關狀態（不含總開關判斷）。
+    public func isUsageProviderEnabled(_ provider: UsageProviderID) -> Bool {
+        switch provider {
+        case .claude: usageClaudeEnabled
+        case .agy: usageAgyEnabled
+        case .codex: usageCodexEnabled
+        }
+    }
+
+    /// 設定指定用量來源的個別開關狀態。
+    public func setUsageProvider(_ provider: UsageProviderID, enabled: Bool) {
+        switch provider {
+        case .claude: usageClaudeEnabled = enabled
+        case .agy: usageAgyEnabled = enabled
+        case .codex: usageCodexEnabled = enabled
+        }
+    }
+
     @ObservationIgnored private let store: any SettingsStore
 
     /// 從 `store` 讀回已儲存的設定；沒有儲存過或值無法辨識的欄位使用預設值。
@@ -117,6 +205,14 @@ public final class AppSettings {
         lowDistractionAlerts = store.bool(forKey: Key.lowDistractionAlerts) ?? true
         translucentPopoverBackground = store.bool(forKey: Key.translucentPopoverBackground) ?? false
         language = store.string(forKey: Key.language).flatMap(AppLanguage.init(rawValue:)) ?? .english
+        usageEnabled = store.bool(forKey: Key.usageEnabled) ?? true
+        usageClaudeEnabled = store.bool(forKey: Key.usageClaudeEnabled) ?? true
+        usageAgyEnabled = store.bool(forKey: Key.usageAgyEnabled) ?? true
+        usageCodexEnabled = store.bool(forKey: Key.usageCodexEnabled) ?? true
+        showMenuBarUsageSummary = store.bool(forKey: Key.showMenuBarUsageSummary) ?? false
+        usagePollingIntervalMinutes = Self.clampedUsagePollingIntervalMinutes(
+            store.integer(forKey: Key.usagePollingIntervalMinutes) ?? Self.defaultUsagePollingIntervalMinutes
+        )
     }
 }
 
@@ -132,11 +228,19 @@ public final class UserDefaultsSettingsStore: SettingsStore {
         defaults.object(forKey: key) as? Bool
     }
 
+    public func integer(forKey key: String) -> Int? {
+        defaults.object(forKey: key) as? Int
+    }
+
     public func string(forKey key: String) -> String? {
         defaults.string(forKey: key)
     }
 
     public func set(_ value: Bool, forKey key: String) {
+        defaults.set(value, forKey: key)
+    }
+
+    public func set(_ value: Int, forKey key: String) {
         defaults.set(value, forKey: key)
     }
 
