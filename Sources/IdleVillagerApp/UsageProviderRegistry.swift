@@ -11,13 +11,13 @@ enum UsageProviderRegistry {
     ) -> [any UsageProvider] {
         var providers: [any UsageProvider] = []
         if enabledProviders.contains(.claude) {
-            providers.append(ClaudeUsageProvider())
+            providers.append(ClaudeUsageProvider.live())
         }
         if enabledProviders.contains(.agy) {
             providers.append(AgyUsageProvider.live())
         }
         if enabledProviders.contains(.codex) {
-            providers.append(CodexUsageProvider())
+            providers.append(CodexUsageProvider.live())
         }
         return providers
     }

@@ -111,115 +111,12 @@ public enum CodexRolloutUsageParser {
             return CodexRolloutSessionUsage(sessionID: fallbackSessionID)
         }
 
-        let decoder = JSONDecoder()
-        let startOfToday = calendar.startOfDay(for: now)
-
-        var resolvedSessionID: String?
-        var hasTokenCountEvents = false
-        var latestEventTimestamp: Date?
-
-        var baselineBeforeToday: (timestamp: Date, usage: RawTokenCount)?
-        var latestTodayTotal: (timestamp: Date, usage: RawTokenCount)?
-        var fallbackTodayLastSum = RawTokenCount.zero
-        var hasTodayEvent = false
-        var latestRateLimits: CodexRateLimits?
-
-        var lineStart = data.startIndex
-        while lineStart < data.endIndex {
-            let lineEnd = data[lineStart...].firstIndex(of: 0x0A) ?? data.endIndex
-            let lineSlice = trimLineWhitespace(data[lineStart..<lineEnd])
-            lineStart = lineEnd < data.endIndex ? data.index(after: lineEnd) : data.endIndex
-
-            guard !lineSlice.isEmpty else { continue }
-            guard let line = try? decoder.decode(RawRolloutLine.self, from: Data(lineSlice)) else {
-                continue
-            }
-
-            if resolvedSessionID == nil,
-               let candidateID = line.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !candidateID.isEmpty
-            {
-                resolvedSessionID = candidateID
-            }
-
-            if let raw = line.rateLimits,
-               let timestampString = line.timestamp,
-               let timestamp = parseISO8601Timestamp(timestampString),
-               latestRateLimits.map({ timestamp >= $0.observedAt }) ?? true
-            {
-                let windows = [raw.primary, raw.secondary].compactMap { $0?.window }
-                if !windows.isEmpty {
-                    latestRateLimits = CodexRateLimits(observedAt: timestamp, windows: windows)
-                }
-            }
-
-            guard let info = line.tokenUsageInfo,
-                  let timestampString = line.timestamp,
-                  let timestamp = parseISO8601Timestamp(timestampString)
-            else {
-                continue
-            }
-
-            let totalUsage = info.totalTokenUsage?.normalized
-            let lastUsage = info.lastTokenUsage?.normalized
-            guard totalUsage != nil || lastUsage != nil else { continue }
-
-            hasTokenCountEvents = true
-            if let existingLatest = latestEventTimestamp {
-                if timestamp >= existingLatest {
-                    latestEventTimestamp = timestamp
-                }
-            } else {
-                latestEventTimestamp = timestamp
-            }
-
-            if timestamp < startOfToday {
-                if let totalUsage {
-                    if let existing = baselineBeforeToday {
-                        if timestamp >= existing.timestamp {
-                            baselineBeforeToday = (timestamp, totalUsage)
-                        }
-                    } else {
-                        baselineBeforeToday = (timestamp, totalUsage)
-                    }
-                }
-            } else if calendar.isDate(timestamp, inSameDayAs: now) {
-                hasTodayEvent = true
-                if let totalUsage {
-                    if let existing = latestTodayTotal {
-                        if timestamp >= existing.timestamp {
-                            latestTodayTotal = (timestamp, totalUsage)
-                        }
-                    } else {
-                        latestTodayTotal = (timestamp, totalUsage)
-                    }
-                } else if let lastUsage {
-                    fallbackTodayLastSum = fallbackTodayLastSum + lastUsage
-                }
-            }
-        }
-
-        let sessionID = resolvedSessionID ?? fallbackSessionID
-        let todayTokens: TokenUsage?
-        if !hasTodayEvent {
-            todayTokens = nil
-        } else if let latestTotal = latestTodayTotal?.usage {
-            if let baseline = baselineBeforeToday?.usage {
-                let effective = latestTotal.delta(since: baseline)
-                todayTokens = effective.toTokenUsage()
-            } else {
-                todayTokens = latestTotal.toTokenUsage()
-            }
-        } else {
-            todayTokens = fallbackTodayLastSum.toTokenUsage()
-        }
-
-        return CodexRolloutSessionUsage(
-            sessionID: sessionID,
-            todayTokens: todayTokens,
-            hasTokenCountEvents: hasTokenCountEvents,
-            latestEventTimestamp: latestEventTimestamp,
-            latestRateLimits: latestRateLimits
+        var accumulator = CodexRolloutAccumulator()
+        accumulator.append(data: data)
+        return accumulator.buildSessionUsage(
+            fallbackSessionID: fallbackSessionID,
+            now: now,
+            calendar: calendar
         )
     }
 
@@ -318,7 +215,7 @@ public enum CodexRolloutUsageParser {
         return nil
     }
 
-    private static func trimLineWhitespace(_ slice: Data.SubSequence) -> Data.SubSequence {
+    fileprivate static func trimLineWhitespace(_ slice: Data.SubSequence) -> Data.SubSequence {
         var start = slice.startIndex
         var end = slice.endIndex
         while start < end, isASCIIWhitespace(slice[start]) {
@@ -471,7 +368,7 @@ private struct RawTokenUsageFields: Decodable {
 /// In OpenAI/Codex `TokenUsage`, `input_tokens` includes `cached_input_tokens` (and any
 /// `cache_write_input_tokens`), and `output_tokens` includes `reasoning_output_tokens`,
 /// so `total_tokens == input_tokens + output_tokens`.
-private struct RawTokenCount: Hashable {
+private struct RawTokenCount: Hashable, Sendable {
     var inputTokens: Int
     var cachedInputTokens: Int
     var cacheWriteInputTokens: Int
@@ -516,6 +413,214 @@ private struct RawTokenCount: Hashable {
             outputTokens: outputTokens,
             cacheCreationTokens: cacheWriteInputTokens,
             cacheReadTokens: cachedInputTokens
+        )
+    }
+}
+
+// MARK: - Incremental Rollout Accumulator (Internal)
+
+/// 增量解析單一 Codex rollout 檔的純值累加器。
+///
+/// 僅保留白名單解析後的數值事件、Session ID 與最新額度視窗，不留存任何原始 JSONL 位元組或對話文字；
+/// 支援分段 `append(data:)`、與尾部區段合併（`merged(with:)`）以及跨日壓縮（`pruneBefore(dayStart:)`），
+/// 產出結果與整份呼叫 `CodexRolloutUsageParser.parseRolloutFile` 完全一致。
+struct CodexRolloutAccumulator: Sendable {
+    private struct TokenEvent: Sendable {
+        var timestamp: Date
+        var totalUsage: RawTokenCount?
+        var lastUsage: RawTokenCount?
+    }
+
+    private var sessionID: String?
+    private var hasTokenCountEvents = false
+    private var latestEventTimestamp: Date?
+    private var latestRateLimits: CodexRateLimits?
+    private var tokenEvents: [TokenEvent] = []
+
+    mutating func append(data: Data) {
+        guard !data.isEmpty else { return }
+
+        let decoder = JSONDecoder()
+        var lineStart = data.startIndex
+        while lineStart < data.endIndex {
+            let lineEnd = data[lineStart...].firstIndex(of: 0x0A) ?? data.endIndex
+            let lineSlice = CodexRolloutUsageParser.trimLineWhitespace(data[lineStart..<lineEnd])
+            lineStart = lineEnd < data.endIndex ? data.index(after: lineEnd) : data.endIndex
+
+            guard !lineSlice.isEmpty else { continue }
+            guard let line = try? decoder.decode(RawRolloutLine.self, from: Data(lineSlice)) else {
+                continue
+            }
+
+            if sessionID == nil,
+               let candidateID = line.sessionID?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !candidateID.isEmpty
+            {
+                sessionID = candidateID
+            }
+
+            if let raw = line.rateLimits,
+               let timestampString = line.timestamp,
+               let timestamp = CodexRolloutUsageParser.parseISO8601Timestamp(timestampString),
+               latestRateLimits.map({ timestamp >= $0.observedAt }) ?? true
+            {
+                let windows = [raw.primary, raw.secondary].compactMap { $0?.window }
+                if !windows.isEmpty {
+                    latestRateLimits = CodexRateLimits(observedAt: timestamp, windows: windows)
+                }
+            }
+
+            guard let info = line.tokenUsageInfo,
+                  let timestampString = line.timestamp,
+                  let timestamp = CodexRolloutUsageParser.parseISO8601Timestamp(timestampString)
+            else {
+                continue
+            }
+
+            let totalUsage = info.totalTokenUsage?.normalized
+            let lastUsage = info.lastTokenUsage?.normalized
+            guard totalUsage != nil || lastUsage != nil else { continue }
+
+            hasTokenCountEvents = true
+            if let existingLatest = latestEventTimestamp {
+                if timestamp >= existingLatest {
+                    latestEventTimestamp = timestamp
+                }
+            } else {
+                latestEventTimestamp = timestamp
+            }
+
+            tokenEvents.append(
+                TokenEvent(timestamp: timestamp, totalUsage: totalUsage, lastUsage: lastUsage)
+            )
+        }
+    }
+
+    /// 跨日時將 `dayStart` 之前的事件壓縮為單一最新的累計基準點（`totalUsage`），保留當日以後的事件。
+    mutating func pruneBefore(dayStart: Date) {
+        var latestBaseline: TokenEvent?
+        var remaining: [TokenEvent] = []
+        remaining.reserveCapacity(tokenEvents.count)
+
+        for event in tokenEvents {
+            if event.timestamp < dayStart {
+                if let totalUsage = event.totalUsage {
+                    if let existing = latestBaseline {
+                        if event.timestamp >= existing.timestamp {
+                            latestBaseline = TokenEvent(
+                                timestamp: event.timestamp,
+                                totalUsage: totalUsage,
+                                lastUsage: nil
+                            )
+                        }
+                    } else {
+                        latestBaseline = TokenEvent(
+                            timestamp: event.timestamp,
+                            totalUsage: totalUsage,
+                            lastUsage: nil
+                        )
+                    }
+                }
+            } else {
+                remaining.append(event)
+            }
+        }
+
+        if let latestBaseline {
+            tokenEvents = [latestBaseline] + remaining
+        } else {
+            tokenEvents = remaining
+        }
+    }
+
+    func merged(with trailing: CodexRolloutAccumulator?) -> CodexRolloutAccumulator {
+        guard let trailing else { return self }
+        var combined = self
+        if combined.sessionID == nil {
+            combined.sessionID = trailing.sessionID
+        }
+        combined.hasTokenCountEvents = combined.hasTokenCountEvents || trailing.hasTokenCountEvents
+        if let trailingLatest = trailing.latestEventTimestamp {
+            if let existing = combined.latestEventTimestamp {
+                if trailingLatest >= existing {
+                    combined.latestEventTimestamp = trailingLatest
+                }
+            } else {
+                combined.latestEventTimestamp = trailingLatest
+            }
+        }
+        if let trailingLimits = trailing.latestRateLimits {
+            if let existing = combined.latestRateLimits {
+                if trailingLimits.observedAt >= existing.observedAt {
+                    combined.latestRateLimits = trailingLimits
+                }
+            } else {
+                combined.latestRateLimits = trailingLimits
+            }
+        }
+        combined.tokenEvents.append(contentsOf: trailing.tokenEvents)
+        return combined
+    }
+
+    func buildSessionUsage(
+        fallbackSessionID: String,
+        now: Date,
+        calendar: Calendar
+    ) -> CodexRolloutSessionUsage {
+        let startOfToday = calendar.startOfDay(for: now)
+
+        var baselineBeforeToday: (timestamp: Date, usage: RawTokenCount)?
+        var latestTodayTotal: (timestamp: Date, usage: RawTokenCount)?
+        var fallbackTodayLastSum = RawTokenCount.zero
+        var hasTodayEvent = false
+
+        for event in tokenEvents {
+            if event.timestamp < startOfToday {
+                if let totalUsage = event.totalUsage {
+                    if let existing = baselineBeforeToday {
+                        if event.timestamp >= existing.timestamp {
+                            baselineBeforeToday = (event.timestamp, totalUsage)
+                        }
+                    } else {
+                        baselineBeforeToday = (event.timestamp, totalUsage)
+                    }
+                }
+            } else if calendar.isDate(event.timestamp, inSameDayAs: now) {
+                hasTodayEvent = true
+                if let totalUsage = event.totalUsage {
+                    if let existing = latestTodayTotal {
+                        if event.timestamp >= existing.timestamp {
+                            latestTodayTotal = (event.timestamp, totalUsage)
+                        }
+                    } else {
+                        latestTodayTotal = (event.timestamp, totalUsage)
+                    }
+                } else if let lastUsage = event.lastUsage {
+                    fallbackTodayLastSum = fallbackTodayLastSum + lastUsage
+                }
+            }
+        }
+
+        let resolvedID = sessionID ?? fallbackSessionID
+        let todayTokens: TokenUsage?
+        if !hasTodayEvent {
+            todayTokens = nil
+        } else if let latestTotal = latestTodayTotal?.usage {
+            if let baseline = baselineBeforeToday?.usage {
+                todayTokens = latestTotal.delta(since: baseline).toTokenUsage()
+            } else {
+                todayTokens = latestTotal.toTokenUsage()
+            }
+        } else {
+            todayTokens = fallbackTodayLastSum.toTokenUsage()
+        }
+
+        return CodexRolloutSessionUsage(
+            sessionID: resolvedID,
+            todayTokens: todayTokens,
+            hasTokenCountEvents: hasTokenCountEvents,
+            latestEventTimestamp: latestEventTimestamp,
+            latestRateLimits: latestRateLimits
         )
     }
 }

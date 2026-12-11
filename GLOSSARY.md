@@ -95,7 +95,7 @@
 - **快照對應（Snapshot Mapping）**：把 Herdr 快照轉成 `AgentSession` 的純函式（`HerdrSnapshotMapper`）。只有 `agents[]` 會成為 Agent Session；`AgentSessionID` 取 `terminal_id`；Workspace 與 Tab 名稱取 `label`；`paneLabel` 取 Agent 的 `title`、Pane 的 `label`，都沒有時用 Pane ID；顯示名稱取 `terminal_title_stripped`，沒有時用 Agent 種類；`rawState` 原樣保留 `agent_status`；`stateSource` 為 `explicitEvent`；`updatedAt` 是收到資料的時間（來源沒有時間戳記）；`waitingReason` 為 nil。
 - **連線狀態回報**：請求成功為 connected；socket 不存在或連線被拒為 disconnected；曾經連上後發生其他失敗（逾時、意外關閉）為 reconnecting。從斷線或重連中恢復時送 `connectionChanged(.connected)`，觸發 Store 的重連同步。
 - **Terminal Activator**：把執行 Herdr 客戶端的終端機 App 帶到 macOS 前景的介面（`TerminalActivator`）。Core 以 `HerdrClientProcessLocator` 用 `sysctl` 找出執行檔名為 `herdr`、第一個參數不是 `server` 的程序，並列出它往上的父程序鏈；App 的 `AppKitTerminalActivator` 沿鏈找到第一個有 bundle identifier 的 App（本機為 Ghostty）並啟用。Core 因此不依賴 AppKit。聚焦流程為 `agent.get` 確認目標存在（`agent_not_found` 回「目標已不存在」）、`agent.focus` 並確認 `focused` 為 true、最後帶到前景（失敗回「未能把來源視窗帶到前景」）；socket 連不上回「來源已斷線」。
-- **Seam**：可以在不改動呼叫端的情況下替換實作的介面接縫。本專案的測試 seam 是 `HerdrAdapter`（所有 Session 資料都透過 Fake Adapter 餵入）、`UsageProvider`（各來源的用量資料皆透過此介面注入）與 `SettingsStore`（偏好儲存以記憶體內實作替換）。
+- **Seam**：可以在不改動呼叫端的情況下替換實作的介面接縫。本專案的測試 seam 包含 `HerdrAdapter`（所有 Session 資料都透過 Fake Adapter 餵入）、`UsageProvider`（各來源的用量資料皆透過此介面注入）、`UsageFileSource`（本機用量檔案列舉與位元組讀取）、`AgyCommandRunner`（`agy` 子程序執行）與 `SettingsStore`（偏好儲存以記憶體內實作替換）。
 
 ## 目前用量（Usage）
 
@@ -108,5 +108,6 @@
 - **額度 % 狀態（Quota Status）**：`UsageSnapshot.quotaStatus`（型別 `UsageStatus`），專指 5 小時與週額度百分比是否成功取得。只有未過期且 `quotaStatus` 為 `.ok`（`UsageEntry.isFreshQuotaOK`）的項目，才會參與選單列最急 5 小時百分比的挑選。
 - **Token 統計狀態（Token Status）**：`UsageSnapshot.tokenStatus`（型別 `UsageStatus`），專指今日累計與各 Session 的 token 統計是否成功取得。與 `quotaStatus` 分離後，即使額度 % 缺資料（例如 Claude Code 與 Codex 尚未取得 5h／週 %），只要 `tokenStatus` 為 `.ok`（`UsageEntry.isFreshTokenOK`），Popover 仍照常顯示今日 token 且 `sessionTodayTokens(for:)` 可正常查詢；只有兩者皆非 `.ok` 時才整列顯示 Unknown。
 - **用量快照（Usage Snapshot）**：單一來源（加上可選 `modelGroup`）在某一時刻的純值快照（`UsageSnapshot`），包含 `provider`、`modelGroup`、`fiveHour`、`weekly`、`todayTokens`、`sessionTokens`、`updatedAt`、`quotaStatus` 與 `tokenStatus`。穩定識別碼 `id` 由 `provider` 與 `modelGroup` 組成。
-- **Usage Provider**：單一用量來源的外部邊界 protocol（`UsageProvider`，與 `HerdrAdapter` 平行），每個來源一個實作。實作負責透過本機檔案或 CLI subprocess 讀取用量並轉成 `[UsageSnapshot]`，不負責排程輪詢；排程輪詢由 App 層控制（預設 5 分鐘，可設 1–15 分鐘）。
+- **Usage Provider**：單一用量來源的外部邊界 protocol（`UsageProvider`，與 `HerdrAdapter` 平行），每個來源一個實作（`ClaudeUsageProvider`、`AgyUsageProvider`、`CodexUsageProvider`，皆位於 Core）。實作透過 `UsageFileSource` 或 `AgyCommandRunner` adapter 讀取本機檔案或 CLI subprocess 並轉成 `[UsageSnapshot]`，不直接呼叫 `FileManager` 或 `Process`，也不負責排程輪詢；排程輪詢由 App 層控制（預設 5 分鐘，可設 1–15 分鐘）。
+- **用量檔案來源（Usage File Source）**：隔離本機用量檔案目錄列舉與位元組區段讀取的介面（`UsageFileSource` protocol，搭配 `UsageFileEntry` 與 `UsageFileFilter`）。正式環境由 App 層的 `FileSystemUsageFileSource` 實作，測試以記憶體實作替換；Core 內的 `ClaudeUsageProvider` 與 `CodexUsageProvider` 共用一份位元組位移增量快取，皆透過此介面讀取 JSONL，不直接呼叫 `FileManager` 或 `FileHandle`。
 - **用量彙整（Usage Aggregator）**：Core 內的純函式與彙整結果（`UsageAggregator`、`UsageEntry`、`UsageAggregateSnapshot`）。負責依 `UsageAggregator.isStale(_:at:staleThreshold:)` 判定過期（沿用 `SessionStore` 的嚴格大於語意，預設過期門檻為 10 分鐘）、依固定順序排序去重、在並行呼叫多個 `UsageProvider` 時隔離個別來源錯誤、略過已停用來源，並從未過期且 `ok` 的項目中選出 5 小時已用 % 最高者（`mostUrgentFiveHour`）供選單列摘要使用（選單列用量摘要預設關閉）。

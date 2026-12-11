@@ -21,9 +21,9 @@ IdleVillager 計畫新增 Claude Code、agy（Antigravity CLI）與 Codex 三個
    - `UsageSnapshot.sessionTokens` 僅作為選配欄位，供 Popover 在單一 Session 列附帶「該 Session 今日 token」。
    - 第一版只顯示百分比、重置時間與 token 數，不包含成本金額欄位。
 3. **模組分層與 `UsageProvider` 介面（與 `HerdrAdapter` 平行）**：
-   - `IdleVillagerCore` 定義純值 `UsageSnapshot`、`UsageProvider` protocol、`UsageEntry`、`UsageAggregateSnapshot` 與 `UsageAggregator`。
-   - Core 只負責純值正規化（百分比轉換）、多來源彙整、錯誤隔離與過期判定，不執行 subprocess、檔案 I/O 或排程輪詢。
-   - App 層（與各來源 Provider 實作）負責 subprocess／檔案讀取與排程輪詢（預設 5 分鐘，允許範圍 1–15 分鐘）；畫面層只渲染 `UsageAggregateSnapshot`，不自行推論百分比、重置或過期狀態。
+   - `IdleVillagerCore` 定義純值 `UsageSnapshot`、`UsageProvider` protocol、`UsageEntry`、`UsageAggregateSnapshot`、`UsageAggregator`，以及各來源 Provider（`ClaudeUsageProvider`、`AgyUsageProvider`、`CodexUsageProvider`）、共用的位元組位移增量快取與 I/O 介面（`UsageFileSource`、`AgyCommandRunner`）。
+   - 檔案系統與子程序 I/O 一律由 adapter 負責，adapter 位於 Core 定義的 interface（例如 `UsageFileSource`、`AgyCommandRunner`）後面；Core 不直接呼叫 `FileManager`、`FileHandle` 或 `Process`。
+   - App 層提供真實的 I/O adapter（`FileSystemUsageFileSource`、`ProcessAgyCommandRunner`）並負責排程輪詢（預設 5 分鐘，允許範圍 1–15 分鐘）；畫面層只渲染 `UsageAggregateSnapshot`，不自行推論百分比、重置或過期狀態。
 4. **百分比全 App 統一為「已用 %」**：
    - 以專用純值型別 `UsagePercent`（0.0–100.0）表示已用百分比。
    - 來源若回傳剩餘比例（例如 agy 的 `remaining_fraction`），必須在進入 Core 時即透過 `UsagePercent.fromRemainingFraction(_:)` 轉換，避免已用與剩餘在下游混用。
