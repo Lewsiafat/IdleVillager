@@ -234,7 +234,9 @@ struct ClaudeStatusLineManagerTests {
         #expect(afterReEnable.originalCommand == "~/.claude/my-statusline.sh --compact")
 
         // 還原後應放回完整原 statusLine 並保留其他欄位。
-        let afterRestore = try manager.restore()
+        let afterRestoreResult = try manager.restore()
+        #expect(afterRestoreResult.outcome == .restored)
+        let afterRestore = afterRestoreResult.status
         #expect(afterRestore.state == .notEnabled(existingCommand: "~/.claude/my-statusline.sh --compact"))
         #expect(!FileManager.default.fileExists(atPath: paths.configURL.path))
         #expect(!FileManager.default.fileExists(atPath: paths.wrapperScriptURL.path))
@@ -265,13 +267,81 @@ struct ClaudeStatusLineManagerTests {
         #expect(enabled.state == .enabled)
         #expect(enabled.originalCommand == nil)
 
-        let restored = try manager.restore()
+        let restored = try manager.restore().status
         #expect(restored.state == .notEnabled(existingCommand: nil))
 
         let restoredData = try Data(contentsOf: paths.claudeSettingsURL)
         let restoredDict = try #require(try JSONSerialization.jsonObject(with: restoredData) as? [String: Any])
         #expect(restoredDict["theme"] as? String == "dark")
         #expect(restoredDict["statusLine"] == nil)
+    }
+
+    private func enableWithOriginal(_ paths: ClaudeStatusLinePaths) throws -> ClaudeStatusLineManager {
+        try FileManager.default.createDirectory(at: paths.claudeDirectoryURL, withIntermediateDirectories: true)
+        let json = """
+        {
+          "theme": "dark",
+          "statusLine": { "type": "command", "command": "~/orig.sh" }
+        }
+        """
+        try Data(json.utf8).write(to: paths.claudeSettingsURL)
+        let manager = ClaudeStatusLineManager(paths: paths)
+        _ = try manager.enable(now: Self.now)
+        return manager
+    }
+
+    @Test func restoreWhenStillPointingToWrapperRestoresOriginal() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = makeTempPaths(in: root)
+        let manager = try enableWithOriginal(paths)
+
+        let result = try manager.restore()
+        #expect(result.outcome == .restored)
+        let dict = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: paths.claudeSettingsURL)) as? [String: Any])
+        let statusLine = try #require(dict["statusLine"] as? [String: Any])
+        #expect(statusLine["command"] as? String == "~/orig.sh")
+    }
+
+    @Test func restoreAfterUserChangedCommandLeavesSettingsUntouched() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = makeTempPaths(in: root)
+        let manager = try enableWithOriginal(paths)
+
+        let userJSON = """
+        {
+          "theme": "dark",
+          "statusLine": { "type": "command", "command": "~/new-user.sh" }
+        }
+        """
+        try Data(userJSON.utf8).write(to: paths.claudeSettingsURL)
+
+        let result = try manager.restore()
+        #expect(result.outcome == .skippedSettingsModified)
+        #expect(try String(contentsOf: paths.claudeSettingsURL, encoding: .utf8) == userJSON)
+        #expect(!FileManager.default.fileExists(atPath: paths.configURL.path))
+        #expect(!FileManager.default.fileExists(atPath: paths.wrapperScriptURL.path))
+    }
+
+    @Test func restoreAfterUserRemovedStatusLineLeavesSettingsUntouched() throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = makeTempPaths(in: root)
+        let manager = try enableWithOriginal(paths)
+
+        let userJSON = """
+        {
+          "theme": "dark"
+        }
+        """
+        try Data(userJSON.utf8).write(to: paths.claudeSettingsURL)
+
+        let result = try manager.restore()
+        #expect(result.outcome == .skippedSettingsModified)
+        #expect(try String(contentsOf: paths.claudeSettingsURL, encoding: .utf8) == userJSON)
+        #expect(!FileManager.default.fileExists(atPath: paths.configURL.path))
+        #expect(!FileManager.default.fileExists(atPath: paths.wrapperScriptURL.path))
     }
 
     @Test func invalidSettingsJSONThrowsWithoutClobberingFile() throws {

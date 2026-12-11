@@ -8,6 +8,7 @@ struct UsageSettingsSection: View {
 
     @State private var statusLineStatus: ClaudeStatusLineStatus = ClaudeStatusLineManager.live.status()
     @State private var statusLineError: String?
+    @State private var statusLineNotice: String?
 
     var body: some View {
         Section(L10n.text(.settingsUsageSection)) {
@@ -65,6 +66,13 @@ struct UsageSettingsSection: View {
             }
 
             statusLineDetailView
+
+            if let statusLineNotice {
+                Text(statusLineNotice)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let statusLineError {
                 Text(statusLineError)
@@ -157,6 +165,7 @@ struct UsageSettingsSection: View {
     private func enableStatusLine() {
         do {
             statusLineError = nil
+            statusLineNotice = nil
             statusLineStatus = try ClaudeStatusLineManager.live.enable()
             settings.hasPromptedClaudeStatusLine = true
             NotificationCenter.default.post(name: .claudeStatusLineDidChange, object: nil)
@@ -168,7 +177,12 @@ struct UsageSettingsSection: View {
     private func restoreStatusLine() {
         do {
             statusLineError = nil
-            statusLineStatus = try ClaudeStatusLineManager.live.restore()
+            statusLineNotice = nil
+            let result = try ClaudeStatusLineManager.live.restore()
+            statusLineStatus = result.status
+            if result.outcome == .skippedSettingsModified {
+                statusLineNotice = L10n.text(.settingsClaudeStatusLineRestoreSkipped)
+            }
             NotificationCenter.default.post(name: .claudeStatusLineDidChange, object: nil)
         } catch {
             statusLineError = error.localizedDescription

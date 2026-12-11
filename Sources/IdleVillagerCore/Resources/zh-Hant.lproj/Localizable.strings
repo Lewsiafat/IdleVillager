@@ -183,6 +183,7 @@
 "settings.usage.claudeStatusLine.forwardedCommand" = "已轉發至原指令：{command}";
 "settings.usage.claudeStatusLine.noOriginalCommand" = "原本未設定 statusLine，還原時會移除 statusLine 欄位。";
 "settings.usage.claudeStatusLine.wrapperMissingDetail" = "~/.claude/settings.json 指向 IdleVillager 的包裝腳本，但腳本檔案不存在。你可以重新啟用或還原。";
+"settings.usage.claudeStatusLine.restoreSkipped" = "~/.claude/settings.json 的 statusline 已被修改，未還原；IdleVillager 的檔案已移除。";
 "settings.usage.claudeStatusLine.enableButton" = "同意並啟用 Claude statusline";
 "settings.usage.claudeStatusLine.restoreButton" = "還原 Claude statusline";
 "claudeStatusLine.consent.windowTitle" = "設定 Claude Code 用量來源";

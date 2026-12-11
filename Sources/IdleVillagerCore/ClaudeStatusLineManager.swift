@@ -85,6 +85,24 @@ public struct ClaudeStatusLineStatus: Hashable, Sendable {
 }
 
 /// 操作 Claude Code `settings.json` 或包裝腳本時可能發生的錯誤。
+/// `restore()` 的結果：除了還原後的狀態，也說明是否真的動到 `settings.json`。
+public struct ClaudeStatusLineRestoreResult: Hashable, Sendable {
+    public enum Outcome: Hashable, Sendable {
+        /// `statusLine` 仍指向包裝腳本，已放回原設定。
+        case restored
+        /// 使用者已自行修改或刪除 `statusLine`，未改動 `settings.json`，只移除 IdleVillager 自己的檔案。
+        case skippedSettingsModified
+    }
+
+    public var status: ClaudeStatusLineStatus
+    public var outcome: Outcome
+
+    public init(status: ClaudeStatusLineStatus, outcome: Outcome) {
+        self.status = status
+        self.outcome = outcome
+    }
+}
+
 public enum ClaudeStatusLineError: Error, LocalizedError, Equatable, Sendable {
     case invalidSettingsJSON
 
@@ -326,10 +344,12 @@ public struct ClaudeStatusLineManager: Sendable {
     }
 
     /// 還原 Claude Code 的 `statusLine` 設定：放回原本的 `statusLine`（若原本無設定則移除），並清理包裝設定與快照檔。
+    /// 若目前 `statusLine` 已不指向包裝腳本（使用者自行修改或刪除），不改動 `settings.json`，只清理 IdleVillager 自己的檔案。
     @discardableResult
-    public func restore() throws -> ClaudeStatusLineStatus {
+    public func restore() throws -> ClaudeStatusLineRestoreResult {
         let fm = FileManager.default
         let config = readConfigDictionary()
+        var outcome: ClaudeStatusLineRestoreResult.Outcome = .restored
 
         if fm.fileExists(atPath: paths.claudeSettingsURL.path) {
             let rawData = try Data(contentsOf: paths.claudeSettingsURL)
@@ -339,6 +359,10 @@ public struct ClaudeStatusLineManager: Sendable {
                 throw ClaudeStatusLineError.invalidSettingsJSON
             }
 
+            let stillOurs = extractCommand(from: settingsObject["statusLine"]).map(isOurWrapperCommand) ?? false
+            if !stillOurs {
+                outcome = .skippedSettingsModified
+            } else {
             let hadOriginal = (config?["hadOriginalStatusLine"] as? Bool) ?? false
             if hadOriginal, let originalStatusLine = config?["originalStatusLine"] {
                 settingsObject["statusLine"] = originalStatusLine
@@ -363,6 +387,7 @@ public struct ClaudeStatusLineManager: Sendable {
                 options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             )
             try updatedData.write(to: paths.claudeSettingsURL, options: .atomic)
+            }
         }
 
         // 清理包裝設定檔、快照檔與包裝腳本（保留備份檔供使用者需要時手動查閱）。
@@ -370,7 +395,7 @@ public struct ClaudeStatusLineManager: Sendable {
         try? fm.removeItem(at: paths.snapshotURL)
         try? fm.removeItem(at: paths.wrapperScriptURL)
 
-        return status()
+        return ClaudeStatusLineRestoreResult(status: status(), outcome: outcome)
     }
 
     private func readCurrentStatusLineCommand() -> String? {

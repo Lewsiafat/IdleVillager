@@ -183,6 +183,7 @@
 "settings.usage.claudeStatusLine.forwardedCommand" = "Forwarding to: {command}";
 "settings.usage.claudeStatusLine.noOriginalCommand" = "No original statusLine was set. Restoring will remove statusLine.";
 "settings.usage.claudeStatusLine.wrapperMissingDetail" = "~/.claude/settings.json points to IdleVillager's wrapper script, but the script file is missing. You can re-enable or restore it.";
+"settings.usage.claudeStatusLine.restoreSkipped" = "The statusline in ~/.claude/settings.json was changed, so it was not restored. IdleVillager's files have been removed.";
 "settings.usage.claudeStatusLine.enableButton" = "Agree & Enable Claude statusline";
 "settings.usage.claudeStatusLine.restoreButton" = "Restore Claude statusline";
 "claudeStatusLine.consent.windowTitle" = "Claude Code Usage Setup";

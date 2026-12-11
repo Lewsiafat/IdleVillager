@@ -187,6 +187,7 @@ public enum L10nKey: String, CaseIterable, Hashable, Sendable {
     case settingsClaudeStatusLineForwardedCommand = "settings.usage.claudeStatusLine.forwardedCommand"
     case settingsClaudeStatusLineNoOriginalCommand = "settings.usage.claudeStatusLine.noOriginalCommand"
     case settingsClaudeStatusLineWrapperMissingDetail = "settings.usage.claudeStatusLine.wrapperMissingDetail"
+    case settingsClaudeStatusLineRestoreSkipped = "settings.usage.claudeStatusLine.restoreSkipped"
     case settingsClaudeStatusLineEnableButton = "settings.usage.claudeStatusLine.enableButton"
     case settingsClaudeStatusLineRestoreButton = "settings.usage.claudeStatusLine.restoreButton"
     case claudeStatusLineConsentWindowTitle = "claudeStatusLine.consent.windowTitle"
