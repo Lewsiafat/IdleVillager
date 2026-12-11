@@ -191,3 +191,4 @@
 "claudeStatusLine.consent.laterButton" = "Not Now";
 "claudeStatusLine.consent.settingsHint" = "You can enable or restore this anytime in Settings -> Usage.";
 "claudeStatusLine.error.invalidSettingsJSON" = "~/.claude/settings.json is not a valid JSON object. No changes were made.";
+"claudeStatusLine.error.fileOperationFailed" = "File operation ({operation}) failed at {path}: {reason}";

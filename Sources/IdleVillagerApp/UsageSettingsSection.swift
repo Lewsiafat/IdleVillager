@@ -5,8 +5,9 @@ import IdleVillagerCore
 /// 與 Claude Code statusline 包裝腳本的啟用／還原控制。
 struct UsageSettingsSection: View {
     @Bindable var settings: AppSettings
+    let statusLineManager: ClaudeStatusLineManager
 
-    @State private var statusLineStatus: ClaudeStatusLineStatus = ClaudeStatusLineManager.live.status()
+    @State private var statusLineStatus: ClaudeStatusLineStatus?
     @State private var statusLineError: String?
     @State private var statusLineNotice: String?
 
@@ -49,11 +50,12 @@ struct UsageSettingsSection: View {
             claudeStatusLineControls
                 .disabled(!settings.usageEnabled || !settings.usageClaudeEnabled)
         }
-        .onAppear {
-            refreshStatusLineStatus()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .claudeStatusLineDidChange)) { _ in
-            refreshStatusLineStatus()
+        .task {
+            statusLineStatus = await statusLineManager.status()
+            for await updatedStatus in await statusLineManager.statusChanges() {
+                guard !Task.isCancelled else { break }
+                statusLineStatus = updatedStatus
+            }
         }
     }
 
@@ -81,22 +83,24 @@ struct UsageSettingsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 8) {
-                switch statusLineStatus.state {
-                case .notEnabled:
-                    Button(L10n.text(.settingsClaudeStatusLineEnableButton)) {
-                        enableStatusLine()
-                    }
-                case .enabled:
-                    Button(L10n.text(.settingsClaudeStatusLineRestoreButton)) {
-                        restoreStatusLine()
-                    }
-                case .wrapperMissing:
-                    Button(L10n.text(.settingsClaudeStatusLineEnableButton)) {
-                        enableStatusLine()
-                    }
-                    Button(L10n.text(.settingsClaudeStatusLineRestoreButton)) {
-                        restoreStatusLine()
+            if let statusLineStatus {
+                HStack(spacing: 8) {
+                    switch statusLineStatus.state {
+                    case .notEnabled:
+                        Button(L10n.text(.settingsClaudeStatusLineEnableButton)) {
+                            enableStatusLine()
+                        }
+                    case .enabled:
+                        Button(L10n.text(.settingsClaudeStatusLineRestoreButton)) {
+                            restoreStatusLine()
+                        }
+                    case .wrapperMissing:
+                        Button(L10n.text(.settingsClaudeStatusLineEnableButton)) {
+                            enableStatusLine()
+                        }
+                        Button(L10n.text(.settingsClaudeStatusLineRestoreButton)) {
+                            restoreStatusLine()
+                        }
                     }
                 }
             }
@@ -106,86 +110,88 @@ struct UsageSettingsSection: View {
 
     @ViewBuilder
     private var statusBadge: some View {
-        switch statusLineStatus.state {
-        case .enabled:
-            Label(L10n.text(.settingsClaudeStatusLineStatusEnabled), systemImage: "checkmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.green)
-        case .notEnabled:
-            Text(L10n.text(.settingsClaudeStatusLineStatusNotEnabled))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        case .wrapperMissing:
-            Label(L10n.text(.settingsClaudeStatusLineStatusWrapperMissing), systemImage: "exclamationmark.triangle.fill")
-                .font(.caption)
-                .foregroundStyle(.orange)
+        if let statusLineStatus {
+            switch statusLineStatus.state {
+            case .enabled:
+                Label(L10n.text(.settingsClaudeStatusLineStatusEnabled), systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            case .notEnabled:
+                Text(L10n.text(.settingsClaudeStatusLineStatusNotEnabled))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            case .wrapperMissing:
+                Label(L10n.text(.settingsClaudeStatusLineStatusWrapperMissing), systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
         }
     }
 
     @ViewBuilder
     private var statusLineDetailView: some View {
-        switch statusLineStatus.state {
-        case .notEnabled(let existingCommand):
-            Text(L10n.text(.settingsClaudeStatusLineExplanation))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let existingCommand {
-                Text(L10n.text(.settingsClaudeStatusLineCurrentCommand, ["command": existingCommand]))
+        if let statusLineStatus {
+            switch statusLineStatus.state {
+            case .notEnabled(let existingCommand):
+                Text(L10n.text(.settingsClaudeStatusLineExplanation))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-            }
-        case .enabled:
-            if let originalCommand = statusLineStatus.originalCommand {
-                Text(L10n.text(.settingsClaudeStatusLineForwardedCommand, ["command": originalCommand]))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-            } else {
-                Text(L10n.text(.settingsClaudeStatusLineNoOriginalCommand))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let existingCommand {
+                    Text(L10n.text(.settingsClaudeStatusLineCurrentCommand, ["command": existingCommand]))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                }
+            case .enabled:
+                if let originalCommand = statusLineStatus.originalCommand {
+                    Text(L10n.text(.settingsClaudeStatusLineForwardedCommand, ["command": originalCommand]))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                } else {
+                    Text(L10n.text(.settingsClaudeStatusLineNoOriginalCommand))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            case .wrapperMissing:
+                Text(L10n.text(.settingsClaudeStatusLineWrapperMissingDetail))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        case .wrapperMissing:
-            Text(L10n.text(.settingsClaudeStatusLineWrapperMissingDetail))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func refreshStatusLineStatus() {
-        statusLineStatus = ClaudeStatusLineManager.live.status()
-    }
-
     private func enableStatusLine() {
-        do {
-            statusLineError = nil
-            statusLineNotice = nil
-            statusLineStatus = try ClaudeStatusLineManager.live.enable()
-            settings.hasPromptedClaudeStatusLine = true
-            NotificationCenter.default.post(name: .claudeStatusLineDidChange, object: nil)
-        } catch {
-            statusLineError = error.localizedDescription
+        Task {
+            do {
+                statusLineError = nil
+                statusLineNotice = nil
+                statusLineStatus = try await statusLineManager.enable()
+                settings.hasPromptedClaudeStatusLine = true
+            } catch {
+                statusLineError = error.localizedDescription
+            }
         }
     }
 
     private func restoreStatusLine() {
-        do {
-            statusLineError = nil
-            statusLineNotice = nil
-            let result = try ClaudeStatusLineManager.live.restore()
-            statusLineStatus = result.status
-            if result.outcome == .skippedSettingsModified {
-                statusLineNotice = L10n.text(.settingsClaudeStatusLineRestoreSkipped)
+        Task {
+            do {
+                statusLineError = nil
+                statusLineNotice = nil
+                let result = try await statusLineManager.restore()
+                statusLineStatus = result.status
+                if result.outcome == .skippedSettingsModified {
+                    statusLineNotice = L10n.text(.settingsClaudeStatusLineRestoreSkipped)
+                }
+            } catch {
+                statusLineError = error.localizedDescription
             }
-            NotificationCenter.default.post(name: .claudeStatusLineDidChange, object: nil)
-        } catch {
-            statusLineError = error.localizedDescription
         }
     }
 }

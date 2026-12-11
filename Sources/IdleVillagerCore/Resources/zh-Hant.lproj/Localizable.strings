@@ -191,3 +191,4 @@
 "claudeStatusLine.consent.laterButton" = "稍後再說";
 "claudeStatusLine.consent.settingsHint" = "之後隨時都可以在「設定 → 用量」啟用或還原。";
 "claudeStatusLine.error.invalidSettingsJSON" = "~/.claude/settings.json 不是有效的 JSON 物件，未進行任何修改。";
+"claudeStatusLine.error.fileOperationFailed" = "檔案操作（{operation}）於 {path} 失敗：{reason}";

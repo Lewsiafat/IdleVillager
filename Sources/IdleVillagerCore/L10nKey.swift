@@ -195,4 +195,5 @@ public enum L10nKey: String, CaseIterable, Hashable, Sendable {
     case claudeStatusLineConsentLaterButton = "claudeStatusLine.consent.laterButton"
     case claudeStatusLineConsentSettingsHint = "claudeStatusLine.consent.settingsHint"
     case claudeStatusLineErrorInvalidSettingsJSON = "claudeStatusLine.error.invalidSettingsJSON"
+    case claudeStatusLineErrorFileOperationFailed = "claudeStatusLine.error.fileOperationFailed"
 }

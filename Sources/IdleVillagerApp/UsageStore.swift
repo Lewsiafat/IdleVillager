@@ -2,11 +2,6 @@ import Foundation
 import Observation
 import IdleVillagerCore
 
-extension Notification.Name {
-    /// 使用者在首次啟動提示或設定頁啟用／還原 Claude statusline 後發送，通知 `UsageStore` 立即重新收集用量。
-    static let claudeStatusLineDidChange = Notification.Name("IdleVillager.claudeStatusLineDidChange")
-}
-
 /// App 層的用量輪詢排程器與狀態容器。
 ///
 /// 依照 `AppSettings` 的用量總開關、各來源開關與更新間隔（預設 5 分鐘，允許 1–15 分鐘），
@@ -19,18 +14,21 @@ final class UsageStore {
     @ObservationIgnored private let providerFactory: (Set<UsageProviderID>) -> [any UsageProvider]
     @ObservationIgnored private var cachedProviders: [UsageProviderID: any UsageProvider] = [:]
     @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private let statusLineManager: ClaudeStatusLineManager?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
-    @ObservationIgnored private var statusLineObserver: NSObjectProtocol?
+    @ObservationIgnored private var statusLineObservationTask: Task<Void, Never>?
     @ObservationIgnored private var isObservingSettings = false
 
     init(
         providerFactory: @escaping (Set<UsageProviderID>) -> [any UsageProvider],
         settings: AppSettings,
+        statusLineManager: ClaudeStatusLineManager? = nil,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.providerFactory = providerFactory
         self.settings = settings
+        self.statusLineManager = statusLineManager
         self.now = now
         self.snapshot = UsageAggregateSnapshot(
             entries: [],
@@ -43,6 +41,7 @@ final class UsageStore {
     convenience init(
         providers: [any UsageProvider],
         settings: AppSettings,
+        statusLineManager: ClaudeStatusLineManager? = nil,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.init(
@@ -50,6 +49,7 @@ final class UsageStore {
                 providers.filter { enabled.contains($0.providerID) }
             },
             settings: settings,
+            statusLineManager: statusLineManager,
             now: now
         )
     }
@@ -65,10 +65,8 @@ final class UsageStore {
     func stop() {
         pollingTask?.cancel()
         pollingTask = nil
-        if let observer = statusLineObserver {
-            NotificationCenter.default.removeObserver(observer)
-            statusLineObserver = nil
-        }
+        statusLineObservationTask?.cancel()
+        statusLineObservationTask = nil
     }
 
     /// 立即向所有已啟用的來源收集一次用量。
@@ -134,13 +132,10 @@ final class UsageStore {
     }
 
     private func observeStatusLineChangesIfNeeded() {
-        guard statusLineObserver == nil else { return }
-        statusLineObserver = NotificationCenter.default.addObserver(
-            forName: .claudeStatusLineDidChange,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        guard statusLineObservationTask == nil, let statusLineManager else { return }
+        statusLineObservationTask = Task { [weak self] in
+            for await _ in await statusLineManager.statusChanges() {
+                guard !Task.isCancelled else { break }
                 await self?.refreshNow()
             }
         }

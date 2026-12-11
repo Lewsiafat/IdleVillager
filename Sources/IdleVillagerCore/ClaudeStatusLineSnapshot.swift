@@ -135,7 +135,7 @@ public enum ClaudeStatusLineSnapshotParser {
     ) -> ClaudeStatusLineQuotaResult {
         let snapshotURL = paths.snapshotURL
         guard FileManager.default.fileExists(atPath: snapshotURL.path) else {
-            let status = ClaudeStatusLineManager(paths: paths).status()
+            let status = ClaudeStatusLineManager.readStatusSync(paths: paths)
             let reason = status.isEnabled
                 ? L10n.text(.usageClaudeStatusLineWaitingForData)
                 : L10n.text(.usageClaudeStatusLineNotEnabled)

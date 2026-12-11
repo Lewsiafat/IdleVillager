@@ -12,6 +12,7 @@ private enum SettingsTab: Hashable {
 /// 設定視窗內容，採 macOS 標準上方分頁（一般、用量、外觀），各分頁使用分組表單樣式。
 struct SettingsView: View {
     @Bindable var settings: AppSettings
+    let statusLineManager: ClaudeStatusLineManager
     @State private var selectedTab: SettingsTab = .general
 
     var body: some View {
@@ -59,7 +60,7 @@ struct SettingsView: View {
 
     private var usageTab: some View {
         Form {
-            UsageSettingsSection(settings: settings)
+            UsageSettingsSection(settings: settings, statusLineManager: statusLineManager)
         }
         .formStyle(.grouped)
         .frame(width: 420)
