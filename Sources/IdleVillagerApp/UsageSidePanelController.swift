@@ -12,11 +12,11 @@ private final class UsageSidePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// 管理貼附在 `MenuBarExtra` 主面板旁的獨立用量側邊面板。
+/// 貼附在 `MenuBarExtra` 主面板旁的用量側邊面板 AppKit adapter。
 ///
-/// `MenuBarExtra`（`.window` 樣式）關閉時只把視窗藏起來、不會觸發 SwiftUI 的 `onDisappear`，
-/// 因此這裡直接監聽主面板 AppKit `NSWindow` 的遮蔽狀態、移動、縮放、換螢幕與關閉事件，
-/// 並同時追蹤 `AppSettings.usageEnabled`，在顯示與位置計算時一律委派給 Core 的 `UsageSidePanelLayout`。
+/// 所有顯示條件、螢幕三段備援、高度防抖、備援高度與位置計算都委派給 Core 的 `UsageSidePanelState`；
+/// 主面板可見性統一取自 `PopoverLifecycle.isVisible`，這裡不自行監聽 occlusion 通知。
+/// 本類別只負責收集視窗與螢幕輸入、套用決策結果，以及管理 `NSPanel` 與 child window 掛載。
 @MainActor
 @Observable
 final class UsageSidePanelController {
@@ -25,19 +25,20 @@ final class UsageSidePanelController {
 
     @ObservationIgnored private let usageStore: UsageStore
     @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private let popoverLifecycle: PopoverLifecycle
     @ObservationIgnored private weak var anchorWindow: NSWindow?
-    @ObservationIgnored private var anchorObservers: [any NSObjectProtocol] = []
+    @ObservationIgnored private var geometryObservers: [any NSObjectProtocol] = []
     @ObservationIgnored private var panel: UsageSidePanel?
     @ObservationIgnored private var hostingView: NSHostingView<AnyView>?
-    @ObservationIgnored private var measuredContentHeight: CGFloat?
-    @ObservationIgnored private var isObservingSettings = false
+    @ObservationIgnored private var currentHeight: Double?
+    @ObservationIgnored private var isObservingState = false
 
     static let cornerRadius: CGFloat = 12
-    private static let fallbackHeight: CGFloat = 140
 
-    init(usageStore: UsageStore, settings: AppSettings) {
+    init(usageStore: UsageStore, settings: AppSettings, popoverLifecycle: PopoverLifecycle) {
         self.usageStore = usageStore
         self.settings = settings
+        self.popoverLifecycle = popoverLifecycle
     }
 
     /// 綁定到 `MenuBarExtra` 的 AppKit 視窗。
@@ -45,89 +46,105 @@ final class UsageSidePanelController {
     /// 介面語言改變時 `SessionPopoverView` 會重建但仍在同一個 `NSWindow` 內，
     /// 因此若視窗相同只同步狀態與位置，不重建側邊面板。
     func attach(to window: NSWindow) {
-        observeSettingsIfNeeded()
+        observeStateIfNeeded()
         if anchorWindow === window {
-            syncVisibilityAndPosition()
+            sync()
             return
         }
 
-        removeAnchorObservers()
+        removeGeometryObservers()
         detachPanelFromCurrentParent()
         anchorWindow = window
 
         let center = NotificationCenter.default
-        let visibilityNames: [Notification.Name] = [
-            NSWindow.didChangeOcclusionStateNotification,
-        ]
-        for name in visibilityNames {
-            anchorObservers.append(
-                center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.syncVisibilityAndPosition() }
-                }
-            )
-        }
-
         let geometryNames: [Notification.Name] = [
             NSWindow.didMoveNotification,
             NSWindow.didResizeNotification,
             NSWindow.didChangeScreenNotification,
         ]
         for name in geometryNames {
-            anchorObservers.append(
+            geometryObservers.append(
                 center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.repositionIfVisible() }
+                    MainActor.assumeIsolated { self?.sync() }
                 }
             )
         }
 
-        anchorObservers.append(
-            center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.hidePanel() }
-            }
-        )
-
-        syncVisibilityAndPosition()
+        sync()
     }
 
-    /// 依主面板可見性與用量總開關同步側邊面板的顯示與位置。
-    func syncVisibilityAndPosition() {
-        let shouldShow = UsageSidePanelLayout.shouldShow(
-            isMainPopoverVisible: isAnchorWindowVisible,
-            isUsageEnabled: settings.usageEnabled
-        )
-        if shouldShow, let anchorWindow {
-            showPanel(relativeTo: anchorWindow)
-        } else {
+    /// 收集外部輸入交給 Core 決策，再將結果套用到 `NSPanel`。
+    func sync(measuredHeight: Double? = nil) {
+        var decision = resolveDecision(measuredHeight: measuredHeight)
+        currentHeight = decision.resolvedMeasuredHeight
+
+        guard case .visible(var placement) = decision.presentation, let anchorWindow else {
             hidePanel()
+            return
         }
+
+        let isNewPanel = panel == nil
+        let panel = ensurePanel()
+        if isNewPanel, currentHeight == nil {
+            decision = resolveDecision(measuredHeight: measuredHeight)
+            currentHeight = decision.resolvedMeasuredHeight
+            guard case .visible(let fittedPlacement) = decision.presentation else {
+                hidePanel()
+                return
+            }
+            placement = fittedPlacement
+        }
+
+        applyVisible(placement: placement, relativeTo: anchorWindow, panel: panel)
     }
 
     fileprivate func contentHeightChanged(_ height: CGFloat) {
-        guard height > 0 else { return }
-        if let current = measuredContentHeight, abs(current - height) <= 0.5 {
-            return
-        }
-        measuredContentHeight = height
-        repositionIfVisible()
+        sync(measuredHeight: Double(height))
     }
 
-    private var isAnchorWindowVisible: Bool {
-        guard let anchorWindow else { return false }
-        return anchorWindow.isVisible && anchorWindow.occlusionState.contains(.visible)
+    private func resolveDecision(measuredHeight: Double?) -> UsageSidePanelDecision {
+        let input = UsageSidePanelInput(
+            isMainPopoverVisible: popoverLifecycle.isVisible,
+            isUsageEnabled: settings.usageEnabled,
+            anchorFrame: anchorWindow.map { ScreenRect($0.frame) },
+            anchorScreen: anchorWindow?.screen.map { SidePanelScreen($0) },
+            availableScreens: NSScreen.screens.map { SidePanelScreen($0) },
+            measuredContentHeight: measuredHeight,
+            fittedContentHeight: fittedContentHeight(),
+            currentHeight: currentHeight
+        )
+        return UsageSidePanelState.resolve(input)
     }
 
-    private func showPanel(relativeTo anchorWindow: NSWindow) {
-        let panel = ensurePanel()
+    private func fittedContentHeight() -> Double? {
+        guard currentHeight == nil, let hostingView else { return nil }
+        hostingView.layoutSubtreeIfNeeded()
+        let fitted = Double(hostingView.fittingSize.height)
+        return fitted > 0 ? fitted : nil
+    }
+
+    private func applyVisible(
+        placement: SidePanelPlacement,
+        relativeTo anchorWindow: NSWindow,
+        panel: UsageSidePanel
+    ) {
         isPanelVisible = true
         panel.level = anchorWindow.level
-        guard placePanel(relativeTo: anchorWindow, panel: panel) else { return }
+
+        let targetFrame = placement.frame.nsRect
+        if panel.frame != targetFrame {
+            panel.setFrame(targetFrame, display: true)
+            panel.invalidateShadow()
+        }
 
         if panel.parent !== anchorWindow {
             detachPanelFromCurrentParent()
             anchorWindow.addChildWindow(panel, ordered: .above)
         }
-        panel.orderFront(nil)
-        panel.invalidateShadow()
+        if !panel.isVisible {
+            panel.orderFront(nil)
+            panel.invalidateShadow()
+        }
     }
 
     private func hidePanel() {
@@ -135,69 +152,6 @@ final class UsageSidePanelController {
         guard let panel else { return }
         detachPanelFromCurrentParent()
         panel.orderOut(nil)
-    }
-
-    private func repositionIfVisible() {
-        guard isPanelVisible, let anchorWindow, let panel else { return }
-        guard UsageSidePanelLayout.shouldShow(
-            isMainPopoverVisible: isAnchorWindowVisible,
-            isUsageEnabled: settings.usageEnabled
-        ) else {
-            hidePanel()
-            return
-        }
-        panel.level = anchorWindow.level
-        // 先前因兩側都放不下而隱藏，現在放得下時重新顯示。
-        if placePanel(relativeTo: anchorWindow, panel: panel), !panel.isVisible {
-            showPanel(relativeTo: anchorWindow)
-        }
-    }
-
-    /// 回傳側邊面板是否放得下；放不下時已將面板隱藏。
-    @discardableResult
-    private func placePanel(relativeTo anchorWindow: NSWindow, panel: UsageSidePanel) -> Bool {
-        guard let screen = resolveScreen(for: anchorWindow) else { return false }
-        let height = resolvePanelHeight()
-        guard let placement = UsageSidePanelLayout.place(
-            anchorFrame: ScreenRect(anchorWindow.frame),
-            panelSize: PanelSize(width: UsageSidePanelLayout.defaultWidth, height: Double(height)),
-            screenVisibleFrame: ScreenRect(screen.visibleFrame)
-        ) else {
-            // 兩側都放不下：隱藏側邊面板，避免壓住主面板。
-            detachPanelFromCurrentParent()
-            panel.orderOut(nil)
-            return false
-        }
-        let targetFrame = placement.frame.nsRect
-        if panel.frame != targetFrame {
-            panel.setFrame(targetFrame, display: true)
-            panel.invalidateShadow()
-        }
-        return true
-    }
-
-    private func resolveScreen(for window: NSWindow) -> NSScreen? {
-        if let screen = window.screen {
-            return screen
-        }
-        if let intersecting = NSScreen.screens.first(where: { $0.frame.intersects(window.frame) }) {
-            return intersecting
-        }
-        return NSScreen.main ?? NSScreen.screens.first
-    }
-
-    private func resolvePanelHeight() -> CGFloat {
-        if let measuredContentHeight, measuredContentHeight > 0 {
-            return measuredContentHeight
-        }
-        if let hostingView {
-            hostingView.layoutSubtreeIfNeeded()
-            let fitted = hostingView.fittingSize.height
-            if fitted > 0 {
-                return fitted
-            }
-        }
-        return Self.fallbackHeight
     }
 
     private func ensurePanel() -> UsageSidePanel {
@@ -210,7 +164,7 @@ final class UsageSidePanelController {
                 x: 0,
                 y: 0,
                 width: UsageSidePanelLayout.defaultWidth,
-                height: Self.fallbackHeight
+                height: UsageSidePanelState.fallbackHeight
             ),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -248,27 +202,28 @@ final class UsageSidePanelController {
         parent.removeChildWindow(panel)
     }
 
-    private func removeAnchorObservers() {
-        for observer in anchorObservers {
+    private func removeGeometryObservers() {
+        for observer in geometryObservers {
             NotificationCenter.default.removeObserver(observer)
         }
-        anchorObservers.removeAll()
+        geometryObservers.removeAll()
     }
 
-    private func observeSettingsIfNeeded() {
-        guard !isObservingSettings else { return }
-        isObservingSettings = true
-        registerSettingsObservation()
+    private func observeStateIfNeeded() {
+        guard !isObservingState else { return }
+        isObservingState = true
+        registerStateObservation()
     }
 
-    private func registerSettingsObservation() {
+    private func registerStateObservation() {
         withObservationTracking {
+            _ = popoverLifecycle.isVisible
             _ = settings.usageEnabled
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.registerSettingsObservation()
-                self.syncVisibilityAndPosition()
+                self.registerStateObservation()
+                self.sync()
             }
         }
     }
@@ -299,6 +254,16 @@ private struct LiveUsageSidePanelView: View {
         } action: { height in
             controller.contentHeightChanged(height)
         }
+    }
+}
+
+private extension SidePanelScreen {
+    init(_ screen: NSScreen) {
+        self.init(
+            frame: ScreenRect(screen.frame),
+            visibleFrame: ScreenRect(screen.visibleFrame),
+            isMain: screen === NSScreen.main
+        )
     }
 }
 

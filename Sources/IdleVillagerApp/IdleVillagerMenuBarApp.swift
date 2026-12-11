@@ -41,9 +41,14 @@ struct IdleVillagerMenuBarApp: App {
             settings: settings
         )
         _usageStore = State(initialValue: usageStore)
-        _usageSidePanel = State(initialValue: UsageSidePanelController(usageStore: usageStore, settings: settings))
-        _popoverLifecycle = State(initialValue: PopoverLifecycle(
+        let popoverLifecycle = PopoverLifecycle(
             focusCoordinator: FocusCoordinator(store: store, adapter: adapter)
+        )
+        _popoverLifecycle = State(initialValue: popoverLifecycle)
+        _usageSidePanel = State(initialValue: UsageSidePanelController(
+            usageStore: usageStore,
+            settings: settings,
+            popoverLifecycle: popoverLifecycle
         ))
         Task { await store.start() }
         usageStore.start()

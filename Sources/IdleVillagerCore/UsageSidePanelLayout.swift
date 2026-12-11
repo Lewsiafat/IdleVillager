@@ -22,6 +22,13 @@ public struct ScreenRect: Hashable, Sendable {
     public var minY: Double { y }
     public var maxY: Double { y + height }
     public var midY: Double { y + height / 2 }
+
+    /// 兩個矩形是否有非空重疊區域（語意等同 AppKit `NSRect.intersects`）。
+    public func intersects(_ other: ScreenRect) -> Bool {
+        width > 0 && height > 0 && other.width > 0 && other.height > 0 &&
+            minX < other.maxX && other.minX < maxX &&
+            minY < other.maxY && other.minY < maxY
+    }
 }
 
 /// 側邊面板的目標尺寸。
