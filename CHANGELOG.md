@@ -8,6 +8,7 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 
 ### Fixed
 - 還原 Claude Code statusline 時，若 `~/.claude/settings.json` 的 statusLine 已被你自行修改或刪除，不再覆蓋或刪除你的設定，只移除 IdleVillager 自己的檔案，並在設定頁顯示提示。
+- 修正用量面板在螢幕較窄（可見寬度約 1000pt 以下）或清單靠近螢幕中線時壓在 Agent 清單上、擋住點擊的問題：空間不夠時暫時不顯示用量面板。
 
 ## [0.4.0] - 2026-12-11
 
