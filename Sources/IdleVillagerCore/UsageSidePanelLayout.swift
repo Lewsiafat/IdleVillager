@@ -59,7 +59,8 @@ public struct SidePanelPlacement: Hashable, Sendable {
 /// - 展開方向：主面板中心位於所在螢幕水平中線右方（或正好在中線上）時在主面板左方展開；
 ///   位於中線左方時在主面板右方展開。
 /// - 垂直對齊：優先與主面板上緣對齊（macOS 座標系中 `maxY` 為上緣）。
-/// - 邊界夾取：尺寸與座標皆夾取在所在螢幕的 `visibleFrame` 內，支援多螢幕負座標、選單列與 Dock。
+/// - 換邊與隱藏：偏好側放不下就改放另一側；兩側都放不下就不顯示，絕不與主面板重疊。
+/// - 垂直夾取：高度與 y 夾取在所在螢幕的 `visibleFrame` 內，支援多螢幕負座標、選單列與 Dock。
 public enum UsageSidePanelLayout {
     /// 側邊面板預設寬度（pt）。
     public static let defaultWidth: Double = 320
@@ -79,36 +80,57 @@ public enum UsageSidePanelLayout {
         anchorFrame.midX >= screenVisibleFrame.midX ? .left : .right
     }
 
-    /// 計算側邊面板的展開方向與螢幕座標，並確保不超出所在螢幕的可見範圍。
+    /// 計算側邊面板的展開方向與螢幕座標，並確保不超出所在螢幕的可見範圍、也不與主面板重疊。
+    ///
+    /// 先試偏好側（中線的另一側）；放不下就改放另一側；兩側都放不下時回傳 `nil`，代表不顯示側邊面板。
     public static func place(
         anchorFrame: ScreenRect,
         panelSize: PanelSize,
         screenVisibleFrame: ScreenRect,
         gap: Double = defaultGap
-    ) -> SidePanelPlacement {
-        let side = preferredSide(anchorFrame: anchorFrame, screenVisibleFrame: screenVisibleFrame)
-        let safeGap = max(0, gap)
-        let width = min(panelSize.width, screenVisibleFrame.width)
-        let height = min(panelSize.height, screenVisibleFrame.height)
+    ) -> SidePanelPlacement? {
+        place(
+            anchorFrame: anchorFrame,
+            panelSize: panelSize,
+            screenVisibleFrame: screenVisibleFrame,
+            preferredSide: preferredSide(anchorFrame: anchorFrame, screenVisibleFrame: screenVisibleFrame),
+            gap: gap
+        )
+    }
 
-        let rawX: Double
-        switch side {
-        case .left:
-            rawX = anchorFrame.minX - safeGap - width
-        case .right:
-            rawX = anchorFrame.maxX + safeGap
-        }
-        let maxAllowedX = screenVisibleFrame.maxX - width
-        let clampedX = min(max(rawX, screenVisibleFrame.minX), maxAllowedX)
+    /// 與 `place(anchorFrame:panelSize:screenVisibleFrame:gap:)` 相同，但由呼叫端指定偏好側。
+    public static func place(
+        anchorFrame: ScreenRect,
+        panelSize: PanelSize,
+        screenVisibleFrame: ScreenRect,
+        preferredSide: SidePanelEdge,
+        gap: Double = defaultGap
+    ) -> SidePanelPlacement? {
+        let safeGap = max(0, gap)
+        let width = panelSize.width
+        let height = min(panelSize.height, screenVisibleFrame.height)
+        let otherSide: SidePanelEdge = preferredSide == .left ? .right : .left
 
         // 優先與主面板上緣對齊；若下方空間不足（例如靠近 Dock），再向上夾回可見範圍。
         let rawY = anchorFrame.maxY - height
         let maxAllowedY = screenVisibleFrame.maxY - height
         let clampedY = min(max(rawY, screenVisibleFrame.minY), maxAllowedY)
 
-        return SidePanelPlacement(
-            side: side,
-            frame: ScreenRect(x: clampedX, y: clampedY, width: width, height: height)
-        )
+        for side in [preferredSide, otherSide] {
+            let x: Double
+            switch side {
+            case .left:
+                x = anchorFrame.minX - safeGap - width
+                guard x >= screenVisibleFrame.minX else { continue }
+            case .right:
+                x = anchorFrame.maxX + safeGap
+                guard x + width <= screenVisibleFrame.maxX else { continue }
+            }
+            return SidePanelPlacement(
+                side: side,
+                frame: ScreenRect(x: x, y: clampedY, width: width, height: height)
+            )
+        }
+        return nil
     }
 }

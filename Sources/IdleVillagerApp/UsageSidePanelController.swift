@@ -120,7 +120,7 @@ final class UsageSidePanelController {
         let panel = ensurePanel()
         isPanelVisible = true
         panel.level = anchorWindow.level
-        placePanel(relativeTo: anchorWindow, panel: panel)
+        guard placePanel(relativeTo: anchorWindow, panel: panel) else { return }
 
         if panel.parent !== anchorWindow {
             detachPanelFromCurrentParent()
@@ -147,22 +147,33 @@ final class UsageSidePanelController {
             return
         }
         panel.level = anchorWindow.level
-        placePanel(relativeTo: anchorWindow, panel: panel)
+        // 先前因兩側都放不下而隱藏，現在放得下時重新顯示。
+        if placePanel(relativeTo: anchorWindow, panel: panel), !panel.isVisible {
+            showPanel(relativeTo: anchorWindow)
+        }
     }
 
-    private func placePanel(relativeTo anchorWindow: NSWindow, panel: UsageSidePanel) {
-        guard let screen = resolveScreen(for: anchorWindow) else { return }
+    /// 回傳側邊面板是否放得下；放不下時已將面板隱藏。
+    @discardableResult
+    private func placePanel(relativeTo anchorWindow: NSWindow, panel: UsageSidePanel) -> Bool {
+        guard let screen = resolveScreen(for: anchorWindow) else { return false }
         let height = resolvePanelHeight()
-        let placement = UsageSidePanelLayout.place(
+        guard let placement = UsageSidePanelLayout.place(
             anchorFrame: ScreenRect(anchorWindow.frame),
             panelSize: PanelSize(width: UsageSidePanelLayout.defaultWidth, height: Double(height)),
             screenVisibleFrame: ScreenRect(screen.visibleFrame)
-        )
+        ) else {
+            // 兩側都放不下：隱藏側邊面板，避免壓住主面板。
+            detachPanelFromCurrentParent()
+            panel.orderOut(nil)
+            return false
+        }
         let targetFrame = placement.frame.nsRect
         if panel.frame != targetFrame {
             panel.setFrame(targetFrame, display: true)
             panel.invalidateShadow()
         }
+        return true
     }
 
     private func resolveScreen(for window: NSWindow) -> NSScreen? {
