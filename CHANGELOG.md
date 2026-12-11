@@ -6,6 +6,8 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Fixed
 - 還原 Claude Code statusline 時，若 `~/.claude/settings.json` 的 statusLine 已被你自行修改或刪除，不再覆蓋或刪除你的設定，只移除 IdleVillager 自己的檔案，並在設定頁顯示提示。
 - 修正用量面板在螢幕較窄（可見寬度約 1000pt 以下）或清單靠近螢幕中線時壓在 Agent 清單上、擋住點擊的問題：空間不夠時暫時不顯示用量面板。
@@ -101,7 +103,8 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 - 打包成 `.app` 後找不到資源 bundle 時會閃退：改用 `ResourceBundleLocator` 依序查找 `Contents/Resources` 等位置，找不到時改畫 Generic 角色。
 - 更新 plugin 後同時出現兩個 App：啟動前會先結束其他路徑的舊版 App。
 
-[Unreleased]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.2...v0.3.3
