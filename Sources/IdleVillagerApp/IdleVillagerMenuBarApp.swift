@@ -39,7 +39,7 @@ struct IdleVillagerMenuBarApp: App {
                 if isDemo {
                     return FakeUsageProvider.demoProviders().filter { enabled.contains($0.providerID) }
                 }
-                return UsageProviderRegistry.makeProviders(enabledProviders: enabled)
+                return Self.makeLiveUsageProviders(enabled: enabled)
             },
             settings: settings,
             statusLineManager: statusLineManager
@@ -91,6 +91,20 @@ struct IdleVillagerMenuBarApp: App {
         Settings {
             SettingsView(settings: settings, statusLineManager: statusLineManager)
         }
+    }
+
+    private static func makeLiveUsageProviders(enabled: Set<UsageProviderID>) -> [any UsageProvider] {
+        var providers: [any UsageProvider] = []
+        if enabled.contains(.claude) {
+            providers.append(ClaudeUsageProvider.live())
+        }
+        if enabled.contains(.agy) {
+            providers.append(AgyUsageProvider.live())
+        }
+        if enabled.contains(.codex) {
+            providers.append(CodexUsageProvider.live())
+        }
+        return providers
     }
 }
 

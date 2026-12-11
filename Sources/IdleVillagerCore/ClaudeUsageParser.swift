@@ -74,14 +74,10 @@ public struct ClaudeDailyUsageSummary: Hashable, Sendable {
 /// 其餘欄位（包含對話內容與工具輸出）在解碼階段直接忽略，不會進入任何模型或錯誤訊息。
 public enum ClaudeUsageParser {
     /// 本機沒有 5 小時與週額度快照時回報的預設 Unknown 原因。
-    public static var missingQuotaReason: String {
-        L10n.text(.usageClaudeMissingQuota)
-    }
+    public static let missingQuotaReason: UsageStatusReason = .claudeMissingQuota
 
     /// 找不到 `~/.claude/projects` 目錄時回報的 Unknown 原因。
-    public static var projectsDirectoryNotFoundReason: String {
-        L10n.text(.usageClaudeProjectsDirNotFound)
-    }
+    public static let projectsDirectoryNotFoundReason: UsageStatusReason = .claudeProjectsDirNotFound
 
     private static let usageMarker = Data("\"usage\"".utf8)
 
@@ -199,7 +195,7 @@ public enum ClaudeUsageParser {
         from summary: ClaudeDailyUsageSummary,
         updatedAt: Date,
         quotaResult: ClaudeStatusLineQuotaResult? = nil,
-        quotaUnavailableReason: String? = nil
+        quotaUnavailableReason: UsageStatusReason? = nil
     ) -> UsageSnapshot {
         UsageSnapshot(
             provider: .claude,

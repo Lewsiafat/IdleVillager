@@ -191,7 +191,7 @@ public enum UsageAggregator {
                             return [
                                 UsageSnapshot.unknown(
                                     provider: provider.providerID,
-                                    reason: L10n.text(.usageReasonNoDataReturned),
+                                    reason: .noDataReturned,
                                     updatedAt: now
                                 ),
                             ]
@@ -201,7 +201,7 @@ public enum UsageAggregator {
                         return [
                             UsageSnapshot.unavailable(
                                 provider: provider.providerID,
-                                reason: error.localizedDescription,
+                                reason: .custom(error.localizedDescription),
                                 updatedAt: now
                             ),
                         ]

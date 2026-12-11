@@ -112,7 +112,7 @@ struct ClaudeStatusLineSnapshotParserTests {
         let result = ClaudeStatusLineSnapshotParser.evaluate(snapshot: snapshot, now: Self.now)
         #expect(result.fiveHour == nil)
         #expect(result.weekly == nil)
-        #expect(result.quotaStatus == .unknown(reason: L10n.text(.usageClaudeStatusLineWindowReset)))
+        #expect(result.quotaStatus == .unknown(reason: .claudeStatusLineWindowReset))
     }
 
     @Test func staleSnapshotClearsOldNumbersAndMarksUnknown() throws {
@@ -131,7 +131,7 @@ struct ClaudeStatusLineSnapshotParserTests {
         )
         #expect(result.fiveHour == nil)
         #expect(result.weekly == nil)
-        #expect(result.quotaStatus == .unknown(reason: L10n.text(.usageClaudeStatusLineStale)))
+        #expect(result.quotaStatus == .unknown(reason: .claudeStatusLineStale))
     }
 
     @Test func missingSnapshotHintsToEnableInSettingsWhenNotEnabled() throws {
@@ -142,7 +142,7 @@ struct ClaudeStatusLineSnapshotParserTests {
         let result = ClaudeStatusLineSnapshotParser.loadAndEvaluate(paths: paths, now: Self.now)
         #expect(result.fiveHour == nil)
         #expect(result.weekly == nil)
-        #expect(result.quotaStatus == .unknown(reason: L10n.text(.usageClaudeStatusLineNotEnabled)))
+        #expect(result.quotaStatus == .unknown(reason: .claudeStatusLineNotEnabled))
     }
 
     @Test func missingSnapshotWaitsForResponseWhenEnabled() async throws {
@@ -155,7 +155,7 @@ struct ClaudeStatusLineSnapshotParserTests {
         let result = ClaudeStatusLineSnapshotParser.loadAndEvaluate(paths: paths, now: Self.now)
         #expect(result.fiveHour == nil)
         #expect(result.weekly == nil)
-        #expect(result.quotaStatus == .unknown(reason: L10n.text(.usageClaudeStatusLineWaitingForData)))
+        #expect(result.quotaStatus == .unknown(reason: .claudeStatusLineWaitingForData))
     }
 
     @Test func makeSnapshotIntegratesQuotaResultWithTodayTokens() {

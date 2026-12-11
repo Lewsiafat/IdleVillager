@@ -10,20 +10,20 @@ public enum AgyModelGroup {
     public static var localizedClaudeGPT: String { L10n.text(.usageModelGroupClaudeGPT) }
 }
 
-/// Non-sensitive, user-readable reasons for agy unknown or unavailable snapshots.
+/// Non-sensitive, structured reasons for agy unknown or unavailable snapshots.
 public enum AgyUsageReason {
-    public static var notLoggedIn: String { L10n.text(.usageAgyNotLoggedIn) }
-    public static var apiKeyModeUnsupported: String { L10n.text(.usageAgyAPIKeyModeUnsupported) }
-    public static var executableNotFound: String { L10n.text(.usageAgyExecutableNotFound) }
-    public static var timedOut: String { L10n.text(.usageAgyTimedOut) }
-    public static var launchFailed: String { L10n.text(.usageAgyLaunchFailed) }
-    public static var invalidJSON: String { L10n.text(.usageAgyInvalidJSON) }
-    public static var commandStatusNotSuccess: String { L10n.text(.usageAgyCommandStatusNotSuccess) }
-    public static var noQuotaData: String { L10n.text(.usageAgyNoQuotaData) }
-    public static var tokensNotSupported: String { L10n.text(.usageAgyTokensNotSupported) }
+    public static let notLoggedIn: UsageStatusReason = .agyNotLoggedIn
+    public static let apiKeyModeUnsupported: UsageStatusReason = .agyAPIKeyModeUnsupported
+    public static let executableNotFound: UsageStatusReason = .agyExecutableNotFound
+    public static let timedOut: UsageStatusReason = .agyTimedOut
+    public static let launchFailed: UsageStatusReason = .agyLaunchFailed
+    public static let invalidJSON: UsageStatusReason = .agyInvalidJSON
+    public static let commandStatusNotSuccess: UsageStatusReason = .agyCommandStatusNotSuccess
+    public static let noQuotaData: UsageStatusReason = .agyNoQuotaData
+    public static let tokensNotSupported: UsageStatusReason = .agyTokensNotSupported
 
-    public static func nonZeroExit(code: Int32) -> String {
-        L10n.text(.usageAgyNonZeroExit, ["code": String(code)])
+    public static func nonZeroExit(code: Int32) -> UsageStatusReason {
+        .agyNonZeroExit(code: code)
     }
 }
 

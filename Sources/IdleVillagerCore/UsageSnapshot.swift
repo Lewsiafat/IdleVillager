@@ -122,18 +122,104 @@ public struct TokenUsage: Hashable, Sendable, Codable {
     }
 }
 
+/// 用量狀態為 `unknown` 或 `unavailable` 時的結構化原因。
+///
+/// 原因以結構化枚舉保存，不預先固化成特定語言的字串；
+/// 呈現層可依當下介面語言透過 `localizedText` 即時轉成對應文字，切換語言無須重新收集用量。
+/// 不得包含對話內容、Prompt、密碼或 API Key。
+public enum UsageStatusReason: Hashable, Sendable, Codable, ExpressibleByStringLiteral {
+    case noDataReturned
+    case claudeMissingQuota
+    case claudeProjectsDirNotFound
+    case claudeStatusLineNotEnabled
+    case claudeStatusLineWaitingForData
+    case claudeStatusLineInvalidSnapshot
+    case claudeStatusLineStale
+    case claudeStatusLineWindowReset
+    case claudeStatusLineNoData
+    case codexNoSessionLogs
+    case codexNoTokenCountEvents
+    case codexQuotaNotIntegrated
+    case agyNotLoggedIn
+    case agyAPIKeyModeUnsupported
+    case agyExecutableNotFound
+    case agyTimedOut
+    case agyLaunchFailed
+    case agyInvalidJSON
+    case agyCommandStatusNotSuccess
+    case agyNoQuotaData
+    case agyTokensNotSupported
+    case agyNonZeroExit(code: Int32)
+    case custom(String)
+
+    public init(stringLiteral value: String) {
+        self = .custom(value)
+    }
+
+    /// 依目前介面語言轉為給使用者看的原因文字。
+    public var localizedText: String {
+        switch self {
+        case .noDataReturned:
+            L10n.text(.usageReasonNoDataReturned)
+        case .claudeMissingQuota:
+            L10n.text(.usageClaudeMissingQuota)
+        case .claudeProjectsDirNotFound:
+            L10n.text(.usageClaudeProjectsDirNotFound)
+        case .claudeStatusLineNotEnabled:
+            L10n.text(.usageClaudeStatusLineNotEnabled)
+        case .claudeStatusLineWaitingForData:
+            L10n.text(.usageClaudeStatusLineWaitingForData)
+        case .claudeStatusLineInvalidSnapshot:
+            L10n.text(.usageClaudeStatusLineInvalidSnapshot)
+        case .claudeStatusLineStale:
+            L10n.text(.usageClaudeStatusLineStale)
+        case .claudeStatusLineWindowReset:
+            L10n.text(.usageClaudeStatusLineWindowReset)
+        case .claudeStatusLineNoData:
+            L10n.text(.usageClaudeStatusLineNoData)
+        case .codexNoSessionLogs:
+            L10n.text(.usageCodexNoSessionLogs)
+        case .codexNoTokenCountEvents:
+            L10n.text(.usageCodexNoTokenCountEvents)
+        case .codexQuotaNotIntegrated:
+            L10n.text(.usageCodexQuotaNotIntegrated)
+        case .agyNotLoggedIn:
+            L10n.text(.usageAgyNotLoggedIn)
+        case .agyAPIKeyModeUnsupported:
+            L10n.text(.usageAgyAPIKeyModeUnsupported)
+        case .agyExecutableNotFound:
+            L10n.text(.usageAgyExecutableNotFound)
+        case .agyTimedOut:
+            L10n.text(.usageAgyTimedOut)
+        case .agyLaunchFailed:
+            L10n.text(.usageAgyLaunchFailed)
+        case .agyInvalidJSON:
+            L10n.text(.usageAgyInvalidJSON)
+        case .agyCommandStatusNotSuccess:
+            L10n.text(.usageAgyCommandStatusNotSuccess)
+        case .agyNoQuotaData:
+            L10n.text(.usageAgyNoQuotaData)
+        case .agyTokensNotSupported:
+            L10n.text(.usageAgyTokensNotSupported)
+        case .agyNonZeroExit(let code):
+            L10n.text(.usageAgyNonZeroExit, ["code": String(code)])
+        case .custom(let text):
+            text
+        }
+    }
+}
+
 /// 單一用量快照的狀態。
 ///
-/// 訊號不足、未登入或無資料時為 `unknown` 或 `unavailable` 並附明確原因，
-/// 不以 0% 或舊數字代替。`reason` 只能放簡短、非敏感的使用者可讀說明，
-/// 不得包含對話內容、Prompt、密碼或 API Key。
+/// 訊號不足、未登入或無資料時為 `unknown` 或 `unavailable` 並附結構化原因，
+/// 不以 0% 或舊數字代替。`reason` 不得包含對話內容、Prompt、密碼或 API Key。
 public enum UsageStatus: Hashable, Sendable, Codable {
     /// 成功取得用量資料。
     case ok
     /// 來源存在或已查詢，但訊號不足、未登入或無本機快照，無法判定用量。
-    case unknown(reason: String)
+    case unknown(reason: UsageStatusReason)
     /// 來源無法使用（例如找不到 CLI、指令逾時、API Key 模式不支援配額查詢、發生非預期錯誤）。
-    case unavailable(reason: String)
+    case unavailable(reason: UsageStatusReason)
 
     /// 是否為正常可用狀態。
     public var isOK: Bool {
@@ -141,12 +227,17 @@ public enum UsageStatus: Hashable, Sendable, Codable {
         return false
     }
 
-    /// `unknown` 或 `unavailable` 時的原因說明；`ok` 時為 nil。
-    public var reason: String? {
+    /// `unknown` 或 `unavailable` 時的結構化原因；`ok` 時為 nil。
+    public var statusReason: UsageStatusReason? {
         switch self {
         case .ok: nil
         case .unknown(let reason), .unavailable(let reason): reason
         }
+    }
+
+    /// 依目前介面語言呈現的原因說明；`ok` 時為 nil。
+    public var reason: String? {
+        statusReason?.localizedText
     }
 }
 
@@ -220,7 +311,7 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
     public static func unknown(
         provider: UsageProviderID,
         modelGroup: String? = nil,
-        reason: String,
+        reason: UsageStatusReason,
         updatedAt: Date
     ) -> UsageSnapshot {
         UsageSnapshot(
@@ -240,7 +331,7 @@ public struct UsageSnapshot: Hashable, Sendable, Codable, Identifiable {
     public static func unavailable(
         provider: UsageProviderID,
         modelGroup: String? = nil,
-        reason: String,
+        reason: UsageStatusReason,
         updatedAt: Date
     ) -> UsageSnapshot {
         UsageSnapshot(

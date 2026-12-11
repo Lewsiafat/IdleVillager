@@ -171,7 +171,8 @@ struct ClaudeUsageParserTests {
         #expect(snapshot.updatedAt == now)
         #expect(snapshot.quotaStatus == .unknown(reason: ClaudeUsageParser.missingQuotaReason))
         #expect(snapshot.quotaStatus.isOK == false)
-        #expect(snapshot.quotaStatus.reason == ClaudeUsageParser.missingQuotaReason)
+        #expect(snapshot.quotaStatus.statusReason == ClaudeUsageParser.missingQuotaReason)
+        #expect(snapshot.quotaStatus.reason == ClaudeUsageParser.missingQuotaReason.localizedText)
         #expect(snapshot.tokenStatus == .ok)
         #expect(snapshot.hasAnyOKStatus == true)
 

@@ -96,7 +96,7 @@ public enum ClaudeStatusLineSnapshotParser {
             return ClaudeStatusLineQuotaResult(
                 fiveHour: nil,
                 weekly: nil,
-                quotaStatus: .unknown(reason: L10n.text(.usageClaudeStatusLineStale))
+                quotaStatus: .unknown(reason: .claudeStatusLineStale)
             )
         }
 
@@ -112,9 +112,9 @@ public enum ClaudeStatusLineSnapshotParser {
             )
         }
 
-        let reason = hadAnyWindow
-            ? L10n.text(.usageClaudeStatusLineWindowReset)
-            : L10n.text(.usageClaudeStatusLineNoData)
+        let reason: UsageStatusReason = hadAnyWindow
+            ? .claudeStatusLineWindowReset
+            : .claudeStatusLineNoData
         return ClaudeStatusLineQuotaResult(
             fiveHour: nil,
             weekly: nil,
@@ -136,9 +136,9 @@ public enum ClaudeStatusLineSnapshotParser {
         let snapshotURL = paths.snapshotURL
         guard FileManager.default.fileExists(atPath: snapshotURL.path) else {
             let status = ClaudeStatusLineManager.readStatusSync(paths: paths)
-            let reason = status.isEnabled
-                ? L10n.text(.usageClaudeStatusLineWaitingForData)
-                : L10n.text(.usageClaudeStatusLineNotEnabled)
+            let reason: UsageStatusReason = status.isEnabled
+                ? .claudeStatusLineWaitingForData
+                : .claudeStatusLineNotEnabled
             return ClaudeStatusLineQuotaResult(
                 fiveHour: nil,
                 weekly: nil,
@@ -152,7 +152,7 @@ public enum ClaudeStatusLineSnapshotParser {
             return ClaudeStatusLineQuotaResult(
                 fiveHour: nil,
                 weekly: nil,
-                quotaStatus: .unknown(reason: L10n.text(.usageClaudeStatusLineInvalidSnapshot))
+                quotaStatus: .unknown(reason: .claudeStatusLineInvalidSnapshot)
             )
         }
 

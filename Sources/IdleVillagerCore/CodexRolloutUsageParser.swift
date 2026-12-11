@@ -89,11 +89,11 @@ public struct CodexRateLimits: Hashable, Sendable {
 /// - `codex-cli 0.155.1` generated schema (`v2/ThreadTokenUsageUpdatedNotification.json`).
 public enum CodexRolloutUsageParser {
     /// Unknown reason when no rollout files are present under `~/.codex/sessions`.
-    public static var noSessionLogsReason: String { L10n.text(.usageCodexNoSessionLogs) }
+    public static let noSessionLogsReason: UsageStatusReason = .codexNoSessionLogs
     /// Unknown reason when rollout files exist but none contain `token_count` events.
-    public static var noTokenCountEventsReason: String { L10n.text(.usageCodexNoTokenCountEvents) }
+    public static let noTokenCountEventsReason: UsageStatusReason = .codexNoTokenCountEvents
     /// Unknown reason while 5h/weekly quota windows are not yet integrated (#75).
-    public static var quotaNotIntegratedReason: String { L10n.text(.usageCodexQuotaNotIntegrated) }
+    public static let quotaNotIntegratedReason: UsageStatusReason = .codexQuotaNotIntegrated
 
     /// Parses a single Codex rollout JSONL file and computes its today-only token consumption.
     ///

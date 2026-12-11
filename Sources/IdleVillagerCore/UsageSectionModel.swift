@@ -386,16 +386,16 @@ public struct UsageSectionModel: Hashable, Sendable {
             }
         }
 
-        private static func unknownText(reason: String) -> String {
-            let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        private static func unknownText(reason: UsageStatusReason) -> String {
+            let trimmed = reason.localizedText.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
                 return L10n.text(.usageUnknown)
             }
             return L10n.text(.usageUnknownWithReason, ["reason": trimmed])
         }
 
-        private static func quotaUnknownText(reason: String) -> String {
-            let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        private static func quotaUnknownText(reason: UsageStatusReason) -> String {
+            let trimmed = reason.localizedText.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
                 return L10n.text(.usageQuotaUnknown)
             }
