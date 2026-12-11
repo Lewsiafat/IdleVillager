@@ -15,10 +15,10 @@ final class ClaudeStatusLineConsentWindowController: NSObject, NSWindowDelegate 
 
     func presentIfNeeded(
         settings: AppSettings,
-        manager: ClaudeStatusLineManager = .live
-    ) {
+        manager: ClaudeStatusLineManager
+    ) async {
         guard !settings.hasPromptedClaudeStatusLine else { return }
-        let status = manager.status()
+        let status = await manager.status()
         guard status.claudeDirectoryExists, !status.isEnabled else { return }
         guard window == nil else { return }
 
@@ -26,9 +26,8 @@ final class ClaudeStatusLineConsentWindowController: NSObject, NSWindowDelegate 
         let contentView = ClaudeStatusLineConsentView(
             status: status,
             onEnable: { [weak self] in
-                try manager.enable()
+                try await manager.enable()
                 settings.hasPromptedClaudeStatusLine = true
-                NotificationCenter.default.post(name: .claudeStatusLineDidChange, object: nil)
                 self?.closeWindow()
             },
             onLater: { [weak self] in
@@ -65,7 +64,7 @@ final class ClaudeStatusLineConsentWindowController: NSObject, NSWindowDelegate 
 
 private struct ClaudeStatusLineConsentView: View {
     let status: ClaudeStatusLineStatus
-    let onEnable: () throws -> Void
+    let onEnable: @MainActor () async throws -> Void
     let onLater: () -> Void
 
     @State private var errorMessage: String?
@@ -113,11 +112,13 @@ private struct ClaudeStatusLineConsentView: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button(L10n.text(.settingsClaudeStatusLineEnableButton)) {
-                    do {
-                        errorMessage = nil
-                        try onEnable()
-                    } catch {
-                        errorMessage = error.localizedDescription
+                    Task {
+                        do {
+                            errorMessage = nil
+                            try await onEnable()
+                        } catch {
+                            errorMessage = error.localizedDescription
+                        }
                     }
                 }
                 .keyboardShortcut(.defaultAction)

@@ -145,12 +145,12 @@ struct ClaudeStatusLineSnapshotParserTests {
         #expect(result.quotaStatus == .unknown(reason: L10n.text(.usageClaudeStatusLineNotEnabled)))
     }
 
-    @Test func missingSnapshotWaitsForResponseWhenEnabled() throws {
+    @Test func missingSnapshotWaitsForResponseWhenEnabled() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
         let manager = ClaudeStatusLineManager(paths: paths)
-        try manager.enable(now: Self.now)
+        try await manager.enable(now: Self.now)
 
         let result = ClaudeStatusLineSnapshotParser.loadAndEvaluate(paths: paths, now: Self.now)
         #expect(result.fiveHour == nil)
@@ -180,11 +180,317 @@ struct ClaudeStatusLineSnapshotParserTests {
     }
 }
 
+@Suite("ClaudeStatusLineTransform")
+struct ClaudeStatusLineTransformTests {
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private static let virtualPaths = ClaudeStatusLinePaths(
+        supportDirectory: URL(fileURLWithPath: "/virtual/Application Support/IdleVillager", isDirectory: true),
+        claudeSettingsURL: URL(fileURLWithPath: "/virtual/.claude/settings.json", isDirectory: false)
+    )
+
+    @Test func enableWhenNoOriginalStatusLineCreatesActionsAndUpdatesSettings() throws {
+        let originalData = Data(#"{"theme":"dark"}"#.utf8)
+        let plan = try ClaudeStatusLineTransform.planEnable(
+            settingsData: originalData,
+            configData: nil,
+            paths: Self.virtualPaths,
+            now: Self.now
+        )
+
+        #expect(plan.backupData == originalData)
+        #expect(plan.backupURL == Self.virtualPaths.supportDirectory.appendingPathComponent("claude-settings-backup-1800000000.json"))
+        let configData = try #require(plan.configData)
+        let configDict = try #require(try JSONSerialization.jsonObject(with: configData) as? [String: Any])
+        #expect(configDict["hadOriginalStatusLine"] as? Bool == false)
+        #expect(configDict["originalCommand"] == nil)
+
+        let updatedDict = try #require(try JSONSerialization.jsonObject(with: plan.updatedSettingsData) as? [String: Any])
+        #expect(updatedDict["theme"] as? String == "dark")
+        let statusLine = try #require(updatedDict["statusLine"] as? [String: Any])
+        #expect(statusLine["type"] as? String == "command")
+        #expect(statusLine["command"] as? String == ClaudeStatusLineTransform.shellQuotedCommand(for: Self.virtualPaths.wrapperScriptURL))
+
+        #expect(plan.actions == [
+            .createDirectory(Self.virtualPaths.supportDirectory),
+            .writeFile(
+                url: Self.virtualPaths.wrapperScriptURL,
+                data: Data(ClaudeStatusLineTransform.wrapperScriptContent.utf8),
+                permissions: 0o755
+            ),
+            .writeFile(url: try #require(plan.backupURL), data: originalData, permissions: nil),
+            .writeFile(url: Self.virtualPaths.configURL, data: configData, permissions: nil),
+            .writeFile(url: Self.virtualPaths.claudeSettingsURL, data: plan.updatedSettingsData, permissions: nil),
+        ])
+    }
+
+    @Test func enableWhenSettingsFileDoesNotExistCreatesClaudeDirWithoutBackup() throws {
+        let plan = try ClaudeStatusLineTransform.planEnable(
+            settingsData: nil,
+            configData: nil,
+            paths: Self.virtualPaths,
+            now: Self.now
+        )
+
+        #expect(plan.backupData == nil)
+        #expect(plan.backupURL == nil)
+        let configData = try #require(plan.configData)
+        #expect(plan.actions == [
+            .createDirectory(Self.virtualPaths.supportDirectory),
+            .writeFile(
+                url: Self.virtualPaths.wrapperScriptURL,
+                data: Data(ClaudeStatusLineTransform.wrapperScriptContent.utf8),
+                permissions: 0o755
+            ),
+            .createDirectory(Self.virtualPaths.claudeDirectoryURL),
+            .writeFile(url: Self.virtualPaths.configURL, data: configData, permissions: nil),
+            .writeFile(url: Self.virtualPaths.claudeSettingsURL, data: plan.updatedSettingsData, permissions: nil),
+        ])
+    }
+
+    @Test func enableWhenOriginalStatusLineExistsPreservesFieldsAndRecordsOriginal() throws {
+        let originalJSON = """
+        {
+          "model": "claude-opus-4-6",
+          "statusLine": {
+            "type": "command",
+            "command": "~/.claude/my-statusline.sh --compact",
+            "padding": 0
+          }
+        }
+        """
+        let plan = try ClaudeStatusLineTransform.planEnable(
+            settingsData: Data(originalJSON.utf8),
+            configData: nil,
+            paths: Self.virtualPaths,
+            now: Self.now
+        )
+
+        let configData = try #require(plan.configData)
+        let configDict = try #require(try JSONSerialization.jsonObject(with: configData) as? [String: Any])
+        #expect(configDict["hadOriginalStatusLine"] as? Bool == true)
+        #expect(configDict["originalCommand"] as? String == "~/.claude/my-statusline.sh --compact")
+        let origSL = try #require(configDict["originalStatusLine"] as? [String: Any])
+        #expect(origSL["padding"] as? Int == 0)
+
+        let updatedDict = try #require(try JSONSerialization.jsonObject(with: plan.updatedSettingsData) as? [String: Any])
+        #expect(updatedDict["model"] as? String == "claude-opus-4-6")
+        let updatedSL = try #require(updatedDict["statusLine"] as? [String: Any])
+        #expect(updatedSL["padding"] as? Int == 0)
+        #expect(updatedSL["type"] as? String == "command")
+        #expect(updatedSL["command"] as? String == ClaudeStatusLineTransform.shellQuotedCommand(for: Self.virtualPaths.wrapperScriptURL))
+    }
+
+    @Test func repeatedEnableDoesNotOverwriteConfig() throws {
+        let wrapperCmd = ClaudeStatusLineTransform.shellQuotedCommand(for: Self.virtualPaths.wrapperScriptURL)
+        let alreadyEnabledJSON = """
+        {
+          "model": "claude-opus-4-6",
+          "statusLine": {
+            "type": "command",
+            "command": "\(wrapperCmd)",
+            "padding": 0
+          }
+        }
+        """
+        let existingConfig = Data(#"{"hadOriginalStatusLine":true,"enabledAt":"2026-01-01T00:00:00Z","originalCommand":"~/orig.sh"}"#.utf8)
+
+        let plan = try ClaudeStatusLineTransform.planEnable(
+            settingsData: Data(alreadyEnabledJSON.utf8),
+            configData: existingConfig,
+            paths: Self.virtualPaths,
+            now: Self.now
+        )
+
+        #expect(plan.configData == nil)
+        let writesConfig = plan.actions.contains { action in
+            if case .writeFile(let url, _, _) = action {
+                return url == Self.virtualPaths.configURL
+            }
+            return false
+        }
+        #expect(!writesConfig)
+    }
+
+    @Test func restoreWhenPointingToWrapperRestoresOriginalStatusLineAndCleansUpFiles() throws {
+        let originalJSON = """
+        {
+          "model": "claude-opus-4-6",
+          "statusLine": {
+            "type": "command",
+            "command": "~/orig.sh",
+            "padding": 2
+          }
+        }
+        """
+        let enablePlan = try ClaudeStatusLineTransform.planEnable(
+            settingsData: Data(originalJSON.utf8),
+            configData: nil,
+            paths: Self.virtualPaths,
+            now: Self.now
+        )
+
+        let restorePlan = try ClaudeStatusLineTransform.planRestore(
+            settingsData: enablePlan.updatedSettingsData,
+            configData: enablePlan.configData,
+            paths: Self.virtualPaths
+        )
+
+        #expect(restorePlan.outcome == .restored)
+        let restoredData = try #require(restorePlan.updatedSettingsData)
+        let restoredDict = try #require(try JSONSerialization.jsonObject(with: restoredData) as? [String: Any])
+        #expect(restoredDict["model"] as? String == "claude-opus-4-6")
+        let restoredSL = try #require(restoredDict["statusLine"] as? [String: Any])
+        #expect(restoredSL["command"] as? String == "~/orig.sh")
+        #expect(restoredSL["padding"] as? Int == 2)
+
+        #expect(restorePlan.actions == [
+            .writeFile(url: Self.virtualPaths.claudeSettingsURL, data: restoredData, permissions: nil),
+            .removeFile(Self.virtualPaths.configURL),
+            .removeFile(Self.virtualPaths.snapshotURL),
+            .removeFile(Self.virtualPaths.wrapperScriptURL),
+        ])
+    }
+
+    @Test func restoreWhenNoOriginalStatusLineRemovesStatusLineKey() throws {
+        let enablePlan = try ClaudeStatusLineTransform.planEnable(
+            settingsData: Data(#"{"theme":"dark"}"#.utf8),
+            configData: nil,
+            paths: Self.virtualPaths,
+            now: Self.now
+        )
+
+        let restorePlan = try ClaudeStatusLineTransform.planRestore(
+            settingsData: enablePlan.updatedSettingsData,
+            configData: enablePlan.configData,
+            paths: Self.virtualPaths
+        )
+
+        #expect(restorePlan.outcome == .restored)
+        let restoredData = try #require(restorePlan.updatedSettingsData)
+        let restoredDict = try #require(try JSONSerialization.jsonObject(with: restoredData) as? [String: Any])
+        #expect(restoredDict["theme"] as? String == "dark")
+        #expect(restoredDict["statusLine"] == nil)
+    }
+
+    @Test func restoreSkipsSettingsWhenUserModifiedOrRemovedStatusLine() throws {
+        let configData = Data(#"{"hadOriginalStatusLine":true,"enabledAt":"2026-01-01T00:00:00Z","originalCommand":"~/orig.sh"}"#.utf8)
+
+        let modifiedSettings = Data(#"{"theme":"dark","statusLine":{"type":"command","command":"~/new-user.sh"}}"#.utf8)
+        let modifiedPlan = try ClaudeStatusLineTransform.planRestore(
+            settingsData: modifiedSettings,
+            configData: configData,
+            paths: Self.virtualPaths
+        )
+        #expect(modifiedPlan.outcome == .skippedSettingsModified)
+        #expect(modifiedPlan.updatedSettingsData == nil)
+        #expect(modifiedPlan.actions == [
+            .removeFile(Self.virtualPaths.configURL),
+            .removeFile(Self.virtualPaths.snapshotURL),
+            .removeFile(Self.virtualPaths.wrapperScriptURL),
+        ])
+
+        let removedSettings = Data(#"{"theme":"dark"}"#.utf8)
+        let removedPlan = try ClaudeStatusLineTransform.planRestore(
+            settingsData: removedSettings,
+            configData: configData,
+            paths: Self.virtualPaths
+        )
+        #expect(removedPlan.outcome == .skippedSettingsModified)
+        #expect(removedPlan.updatedSettingsData == nil)
+        #expect(removedPlan.actions == [
+            .removeFile(Self.virtualPaths.configURL),
+            .removeFile(Self.virtualPaths.snapshotURL),
+            .removeFile(Self.virtualPaths.wrapperScriptURL),
+        ])
+    }
+
+    @Test func invalidJSONThrowsInBothEnableAndRestore() {
+        let invalid = Data("not json".utf8)
+        #expect(throws: ClaudeStatusLineError.invalidSettingsJSON) {
+            try ClaudeStatusLineTransform.planEnable(
+                settingsData: invalid,
+                configData: nil,
+                paths: Self.virtualPaths,
+                now: Self.now
+            )
+        }
+        #expect(throws: ClaudeStatusLineError.invalidSettingsJSON) {
+            try ClaudeStatusLineTransform.planRestore(
+                settingsData: invalid,
+                configData: nil,
+                paths: Self.virtualPaths
+            )
+        }
+    }
+
+    @Test func inspectStatusReportsEnabledWrapperMissingAndNotEnabled() {
+        let wrapperCmd = ClaudeStatusLineTransform.shellQuotedCommand(for: Self.virtualPaths.wrapperScriptURL)
+        let enabledSettings = Data(#"{"statusLine":{"type":"command","command":"\#(wrapperCmd)"}}"#.utf8)
+        let configData = Data(#"{"hadOriginalStatusLine":true,"enabledAt":"2026-01-01T00:00:00Z","originalCommand":"~/orig.sh"}"#.utf8)
+
+        let enabled = ClaudeStatusLineTransform.inspectStatus(
+            settingsData: enabledSettings,
+            configData: configData,
+            wrapperExists: true,
+            settingsExists: true,
+            claudeDirectoryExists: true,
+            paths: Self.virtualPaths
+        )
+        #expect(enabled.state == .enabled)
+        #expect(enabled.originalCommand == "~/orig.sh")
+
+        let missing = ClaudeStatusLineTransform.inspectStatus(
+            settingsData: enabledSettings,
+            configData: configData,
+            wrapperExists: false,
+            settingsExists: true,
+            claudeDirectoryExists: true,
+            paths: Self.virtualPaths
+        )
+        #expect(missing.state == .wrapperMissing)
+
+        let notEnabled = ClaudeStatusLineTransform.inspectStatus(
+            settingsData: Data(#"{"statusLine":{"type":"command","command":"~/other.sh"}}"#.utf8),
+            configData: nil,
+            wrapperExists: false,
+            settingsExists: true,
+            claudeDirectoryExists: true,
+            paths: Self.virtualPaths
+        )
+        #expect(notEnabled.state == .notEnabled(existingCommand: "~/other.sh"))
+    }
+}
+
+/// 故障注入用檔案系統替身：包裝本機檔案系統，對指定目標路徑的寫入拋出錯誤。
+private struct FailingWriteFileSystem: ClaudeStatusLineFileSystem {
+    struct SimulatedWriteFailure: Error, LocalizedError {
+        var errorDescription: String? { "Simulated write failure" }
+    }
+
+    let base: LocalClaudeStatusLineFileSystem = LocalClaudeStatusLineFileSystem()
+    let failWriteURL: URL
+
+    func fileExists(at url: URL) -> Bool { base.fileExists(at: url) }
+    func directoryExists(at url: URL) -> Bool { base.directoryExists(at: url) }
+    func readData(at url: URL) throws -> Data { try base.readData(at: url) }
+    func posixPermissions(at url: URL) -> Int? { base.posixPermissions(at: url) }
+    func createDirectory(at url: URL) throws { try base.createDirectory(at: url) }
+    func removeItem(at url: URL) throws { try base.removeItem(at: url) }
+
+    func writeData(_ data: Data, to url: URL, permissions: Int?) throws {
+        if url.standardizedFileURL == failWriteURL.standardizedFileURL {
+            throw SimulatedWriteFailure()
+        }
+        try base.writeData(data, to: url, permissions: permissions)
+    }
+}
+
 @Suite("ClaudeStatusLineManager")
 struct ClaudeStatusLineManagerTests {
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    @Test func enableBacksUpPreservesOtherFieldsAndRestoresOriginalStatusLine() throws {
+    @Test func enableBacksUpPreservesOtherFieldsAndRestoresOriginalStatusLine() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
@@ -204,10 +510,10 @@ struct ClaudeStatusLineManagerTests {
         try Data(originalJSON.utf8).write(to: paths.claudeSettingsURL)
 
         let manager = ClaudeStatusLineManager(paths: paths)
-        let before = manager.status()
+        let before = await manager.status()
         #expect(before.state == .notEnabled(existingCommand: "~/.claude/my-statusline.sh --compact"))
 
-        let afterEnable = try manager.enable(now: Self.now)
+        let afterEnable = try await manager.enable(now: Self.now)
         #expect(afterEnable.state == .enabled)
         #expect(afterEnable.originalCommand == "~/.claude/my-statusline.sh --compact")
 
@@ -229,12 +535,12 @@ struct ClaudeStatusLineManagerTests {
         #expect(updatedStatusLine["command"] as? String == ClaudeStatusLineManager.shellQuotedCommand(for: paths.wrapperScriptURL))
 
         // 重複啟用不得覆蓋原本記錄的 originalCommand。
-        let afterReEnable = try manager.enable(now: Self.now.addingTimeInterval(60))
+        let afterReEnable = try await manager.enable(now: Self.now.addingTimeInterval(60))
         #expect(afterReEnable.state == .enabled)
         #expect(afterReEnable.originalCommand == "~/.claude/my-statusline.sh --compact")
 
         // 還原後應放回完整原 statusLine 並保留其他欄位。
-        let afterRestoreResult = try manager.restore()
+        let afterRestoreResult = try await manager.restore()
         #expect(afterRestoreResult.outcome == .restored)
         let afterRestore = afterRestoreResult.status
         #expect(afterRestore.state == .notEnabled(existingCommand: "~/.claude/my-statusline.sh --compact"))
@@ -249,7 +555,7 @@ struct ClaudeStatusLineManagerTests {
         #expect(restoredStatusLine["padding"] as? Int == 0)
     }
 
-    @Test func enableAndRestoreWhenNoOriginalStatusLineRemovesStatusLineKey() throws {
+    @Test func enableAndRestoreWhenNoOriginalStatusLineRemovesStatusLineKey() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
@@ -263,11 +569,11 @@ struct ClaudeStatusLineManagerTests {
         try Data(originalJSON.utf8).write(to: paths.claudeSettingsURL)
 
         let manager = ClaudeStatusLineManager(paths: paths)
-        let enabled = try manager.enable(now: Self.now)
+        let enabled = try await manager.enable(now: Self.now)
         #expect(enabled.state == .enabled)
         #expect(enabled.originalCommand == nil)
 
-        let restored = try manager.restore().status
+        let restored = try await manager.restore().status
         #expect(restored.state == .notEnabled(existingCommand: nil))
 
         let restoredData = try Data(contentsOf: paths.claudeSettingsURL)
@@ -276,7 +582,7 @@ struct ClaudeStatusLineManagerTests {
         #expect(restoredDict["statusLine"] == nil)
     }
 
-    private func enableWithOriginal(_ paths: ClaudeStatusLinePaths) throws -> ClaudeStatusLineManager {
+    private func enableWithOriginal(_ paths: ClaudeStatusLinePaths) async throws -> ClaudeStatusLineManager {
         try FileManager.default.createDirectory(at: paths.claudeDirectoryURL, withIntermediateDirectories: true)
         let json = """
         {
@@ -286,28 +592,28 @@ struct ClaudeStatusLineManagerTests {
         """
         try Data(json.utf8).write(to: paths.claudeSettingsURL)
         let manager = ClaudeStatusLineManager(paths: paths)
-        _ = try manager.enable(now: Self.now)
+        _ = try await manager.enable(now: Self.now)
         return manager
     }
 
-    @Test func restoreWhenStillPointingToWrapperRestoresOriginal() throws {
+    @Test func restoreWhenStillPointingToWrapperRestoresOriginal() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
-        let manager = try enableWithOriginal(paths)
+        let manager = try await enableWithOriginal(paths)
 
-        let result = try manager.restore()
+        let result = try await manager.restore()
         #expect(result.outcome == .restored)
         let dict = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: paths.claudeSettingsURL)) as? [String: Any])
         let statusLine = try #require(dict["statusLine"] as? [String: Any])
         #expect(statusLine["command"] as? String == "~/orig.sh")
     }
 
-    @Test func restoreAfterUserChangedCommandLeavesSettingsUntouched() throws {
+    @Test func restoreAfterUserChangedCommandLeavesSettingsUntouched() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
-        let manager = try enableWithOriginal(paths)
+        let manager = try await enableWithOriginal(paths)
 
         let userJSON = """
         {
@@ -317,18 +623,18 @@ struct ClaudeStatusLineManagerTests {
         """
         try Data(userJSON.utf8).write(to: paths.claudeSettingsURL)
 
-        let result = try manager.restore()
+        let result = try await manager.restore()
         #expect(result.outcome == .skippedSettingsModified)
         #expect(try String(contentsOf: paths.claudeSettingsURL, encoding: .utf8) == userJSON)
         #expect(!FileManager.default.fileExists(atPath: paths.configURL.path))
         #expect(!FileManager.default.fileExists(atPath: paths.wrapperScriptURL.path))
     }
 
-    @Test func restoreAfterUserRemovedStatusLineLeavesSettingsUntouched() throws {
+    @Test func restoreAfterUserRemovedStatusLineLeavesSettingsUntouched() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
-        let manager = try enableWithOriginal(paths)
+        let manager = try await enableWithOriginal(paths)
 
         let userJSON = """
         {
@@ -337,14 +643,14 @@ struct ClaudeStatusLineManagerTests {
         """
         try Data(userJSON.utf8).write(to: paths.claudeSettingsURL)
 
-        let result = try manager.restore()
+        let result = try await manager.restore()
         #expect(result.outcome == .skippedSettingsModified)
         #expect(try String(contentsOf: paths.claudeSettingsURL, encoding: .utf8) == userJSON)
         #expect(!FileManager.default.fileExists(atPath: paths.configURL.path))
         #expect(!FileManager.default.fileExists(atPath: paths.wrapperScriptURL.path))
     }
 
-    @Test func invalidSettingsJSONThrowsWithoutClobberingFile() throws {
+    @Test func invalidSettingsJSONThrowsWithoutClobberingFile() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
@@ -352,22 +658,85 @@ struct ClaudeStatusLineManagerTests {
         try Data("not valid json".utf8).write(to: paths.claudeSettingsURL)
 
         let manager = ClaudeStatusLineManager(paths: paths)
-        #expect(throws: ClaudeStatusLineError.invalidSettingsJSON) {
-            try manager.enable(now: Self.now)
+        await #expect(throws: ClaudeStatusLineError.invalidSettingsJSON) {
+            try await manager.enable(now: Self.now)
         }
         #expect(try String(contentsOf: paths.claudeSettingsURL, encoding: .utf8) == "not valid json")
+        #expect(!FileManager.default.fileExists(atPath: paths.wrapperScriptURL.path))
+        #expect(!FileManager.default.fileExists(atPath: paths.configURL.path))
     }
 
-    @Test func detectsWrapperMissingState() throws {
+    @Test func detectsWrapperMissingState() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
         let manager = ClaudeStatusLineManager(paths: paths)
-        try manager.enable(now: Self.now)
+        try await manager.enable(now: Self.now)
         try FileManager.default.removeItem(at: paths.wrapperScriptURL)
 
-        let status = manager.status()
+        let status = await manager.status()
         #expect(status.state == .wrapperMissing)
+    }
+
+    @Test func enableRollsBackWrapperConfigAndBackupWhenWritingSettingsFails() async throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = makeTempPaths(in: root)
+        try FileManager.default.createDirectory(at: paths.claudeDirectoryURL, withIntermediateDirectories: true)
+
+        let originalJSON = #"{"theme":"dark"}"#
+        try Data(originalJSON.utf8).write(to: paths.claudeSettingsURL)
+
+        let failingFS = FailingWriteFileSystem(failWriteURL: paths.claudeSettingsURL)
+        let manager = ClaudeStatusLineManager(paths: paths, fileSystem: failingFS)
+
+        do {
+            _ = try await manager.enable(now: Self.now)
+            Issue.record("Expected enable to throw when writing settings fails")
+        } catch let error as ClaudeStatusLineError {
+            guard case .fileOperationFailed(let operation, let path, _) = error else {
+                Issue.record("Unexpected error: \(error)")
+                return
+            }
+            #expect(operation == .writeFile)
+            #expect(path == paths.claudeSettingsURL.path)
+        }
+
+        // 包裝腳本、config 與備份都已回滾移除，settings.json 維持原樣。
+        let backupURL = paths.supportDirectory.appendingPathComponent("claude-settings-backup-1800000000.json")
+        #expect(!FileManager.default.fileExists(atPath: paths.wrapperScriptURL.path))
+        #expect(!FileManager.default.fileExists(atPath: paths.configURL.path))
+        #expect(!FileManager.default.fileExists(atPath: backupURL.path))
+        #expect(try String(contentsOf: paths.claudeSettingsURL, encoding: .utf8) == originalJSON)
+        let status = await manager.status()
+        #expect(status.state == .notEnabled(existingCommand: nil))
+    }
+
+    @Test func enableEmitsStatusChangesOnStream() async throws {
+        let root = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = makeTempPaths(in: root)
+        let manager = ClaudeStatusLineManager(paths: paths)
+
+        let stream = await manager.statusChanges()
+        let collector = Task<[ClaudeStatusLineStatus], Never> {
+            var received: [ClaudeStatusLineStatus] = []
+            for await status in stream {
+                received.append(status)
+                if received.count == 2 {
+                    break
+                }
+            }
+            return received
+        }
+
+        try await manager.enable(now: Self.now)
+        try await manager.restore()
+
+        let events = await collector.value
+        #expect(events.count == 2)
+        #expect(events[0].state == .enabled)
+        #expect(events[1].state == .notEnabled(existingCommand: nil))
     }
 
     @Test @MainActor func hasPromptedClaudeStatusLinePersistsAcrossSettingsInstances() {
@@ -383,7 +752,7 @@ struct ClaudeStatusLineManagerTests {
 
 @Suite("ClaudeStatusLineWrapperScript")
 struct ClaudeStatusLineWrapperScriptTests {
-    @Test func withOriginalStatusLineForwardsExactStdinAndWritesOnlyRateLimits() throws {
+    @Test func withOriginalStatusLineForwardsExactStdinAndWritesOnlyRateLimits() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
@@ -410,7 +779,7 @@ struct ClaudeStatusLineWrapperScriptTests {
         try Data(settingsJSON.utf8).write(to: paths.claudeSettingsURL)
 
         let manager = ClaudeStatusLineManager(paths: paths)
-        try manager.enable()
+        try await manager.enable()
 
         let futureFiveHourReset = Int(Date().timeIntervalSince1970) + 7_200
         let futureWeeklyReset = Int(Date().timeIntervalSince1970) + 300_000
@@ -441,12 +810,12 @@ struct ClaudeStatusLineWrapperScriptTests {
         #expect(evaluated.weekly?.usedPercent.used == 19)
     }
 
-    @Test func withoutOriginalStatusLineWritesSnapshotAndOutputsEmptyString() throws {
+    @Test func withoutOriginalStatusLineWritesSnapshotAndOutputsEmptyString() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
         let manager = ClaudeStatusLineManager(paths: paths)
-        try manager.enable()
+        try await manager.enable()
 
         let futureReset = Int(Date().timeIntervalSince1970) + 3_600
         let stdinJSON = """
@@ -463,7 +832,7 @@ struct ClaudeStatusLineWrapperScriptTests {
         #expect(evaluated.weekly == nil)
     }
 
-    @Test func stdinWithoutRateLimitsForwardsWithoutCreatingOrOverwritingSnapshot() throws {
+    @Test func stdinWithoutRateLimitsForwardsWithoutCreatingOrOverwritingSnapshot() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
@@ -484,7 +853,7 @@ struct ClaudeStatusLineWrapperScriptTests {
         try Data(settingsJSON.utf8).write(to: paths.claudeSettingsURL)
 
         let manager = ClaudeStatusLineManager(paths: paths)
-        try manager.enable()
+        try await manager.enable()
 
         let command = ClaudeStatusLineManager.shellQuotedCommand(for: paths.wrapperScriptURL)
         let stdinNoRateLimits = #"{"model":{"display_name":"Opus"},"workspace":{"current_dir":"/tmp"}}"#
@@ -494,7 +863,7 @@ struct ClaudeStatusLineWrapperScriptTests {
         #expect(!FileManager.default.fileExists(atPath: paths.snapshotURL.path))
     }
 
-    @Test func snapshotWriteFailureDoesNotAffectOriginalStatusLine() throws {
+    @Test func snapshotWriteFailureDoesNotAffectOriginalStatusLine() async throws {
         let root = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = makeTempPaths(in: root)
@@ -515,7 +884,7 @@ struct ClaudeStatusLineWrapperScriptTests {
         try Data(settingsJSON.utf8).write(to: paths.claudeSettingsURL)
 
         let manager = ClaudeStatusLineManager(paths: paths)
-        try manager.enable()
+        try await manager.enable()
 
         // 讓快照檔路徑變成一個無法被 os.replace 取代的目錄，模擬寫快照失敗。
         try FileManager.default.createDirectory(at: paths.snapshotURL, withIntermediateDirectories: true)

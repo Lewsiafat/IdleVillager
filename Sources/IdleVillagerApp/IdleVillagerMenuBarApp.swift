@@ -9,6 +9,7 @@ struct IdleVillagerMenuBarApp: App {
     @State private var usageSidePanel: UsageSidePanelController
     @State private var popoverLifecycle: PopoverLifecycle
     @State private var settings: AppSettings
+    private let statusLineManager: ClaudeStatusLineManager
 
     init() {
         // 先決定介面語言，之後建立的模型與畫面文字（含示範資料與來源名稱）才會用對語言。
@@ -29,6 +30,8 @@ struct IdleVillagerMenuBarApp: App {
         } else {
             adapter = HerdrSocketAdapter(activator: AppKitTerminalActivator())
         }
+        let statusLineManager = ClaudeStatusLineManager()
+        self.statusLineManager = statusLineManager
         let store = SessionStore(adapter: adapter)
         _store = State(initialValue: store)
         let usageStore = UsageStore(
@@ -38,7 +41,8 @@ struct IdleVillagerMenuBarApp: App {
                 }
                 return UsageProviderRegistry.makeProviders(enabledProviders: enabled)
             },
-            settings: settings
+            settings: settings,
+            statusLineManager: statusLineManager
         )
         _usageStore = State(initialValue: usageStore)
         _usageSidePanel = State(initialValue: UsageSidePanelController(usageStore: usageStore, settings: settings))
@@ -51,7 +55,10 @@ struct IdleVillagerMenuBarApp: App {
            ProcessInfo.processInfo.environment["IDLEVILLAGER_SKIP_STATUSLINE_PROMPT"] != "1"
         {
             Task { @MainActor in
-                ClaudeStatusLineConsentWindowController.shared.presentIfNeeded(settings: settings)
+                await ClaudeStatusLineConsentWindowController.shared.presentIfNeeded(
+                    settings: settings,
+                    manager: statusLineManager
+                )
             }
         }
         // 沒有事件時也要讓久未更新的 Session 與用量轉為過期，定期重新評估。
@@ -77,7 +84,7 @@ struct IdleVillagerMenuBarApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView(settings: settings)
+            SettingsView(settings: settings, statusLineManager: statusLineManager)
         }
     }
 }
