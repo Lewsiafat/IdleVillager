@@ -6,11 +6,12 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-11
+
 ### Fixed
 - 修正切換介面語言時會不必要地重新讀取各來源用量的問題；現在切換語言只會即時更新畫面文字，包含未知或不可用狀態的原因說明。
 - 修正用量在短時間內連續觸發更新（例如更改設定或啟用 statusline）時，可能同時執行多次讀取並讓較晚完成的舊結果覆蓋新結果的問題。
 - 修正用量尚未過期時每 10 秒仍會觸發選單列與用量面板無意義重繪的問題，現在只在過期狀態或其他可見內容真的改變時才更新畫面。
-- 修正停止用量輪詢後，若設定變更仍可能讓背景輪詢重新啟動的問題。
 
 ## [0.4.1] - 2026-12-11
 
@@ -109,7 +110,8 @@ IdleVillager 的所有重要變更都記錄在這個檔案。
 - 打包成 `.app` 後找不到資源 bundle 時會閃退：改用 `ResourceBundleLocator` 依序查找 `Contents/Resources` 等位置，找不到時改畫 Generic 角色。
 - 更新 plugin 後同時出現兩個 App：啟動前會先結束其他路徑的舊版 App。
 
-[Unreleased]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/Lewsiafat/IdleVillager/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/Lewsiafat/IdleVillager/compare/v0.3.3...v0.3.4
