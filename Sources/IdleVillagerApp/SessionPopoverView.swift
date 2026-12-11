@@ -388,30 +388,47 @@ private struct WindowVisibilityObserver: NSViewRepresentable {
     static func dismantleNSView(_ nsView: ObserverView, coordinator: ()) {
         nsView.onReport = nil
         nsView.onWindowAttached = nil
+        nsView.removeWindowObservers()
     }
 
     final class ObserverView: NSView {
         var onReport: ((Bool) -> Void)?
         var onWindowAttached: ((NSWindow) -> Void)?
         private weak var lastAttachedWindow: NSWindow?
-        private var observer: (any NSObjectProtocol)?
+        private var observers: [any NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
+            removeWindowObservers()
             guard let window else {
                 lastAttachedWindow = nil
                 report(false)
                 return
             }
             notifyWindowAttachedIfNeeded()
-            observer = NotificationCenter.default.addObserver(
-                forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.reportCurrent() }
-            }
+            let center = NotificationCenter.default
+            observers.append(
+                center.addObserver(
+                    forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.reportCurrent() }
+                }
+            )
+            observers.append(
+                center.addObserver(
+                    forName: NSWindow.willCloseNotification, object: window, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.report(false) }
+                }
+            )
             reportCurrent()
+        }
+
+        func removeWindowObservers() {
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observers.removeAll()
         }
 
         func notifyWindowAttachedIfNeeded() {
@@ -425,7 +442,11 @@ private struct WindowVisibilityObserver: NSViewRepresentable {
         }
 
         private func reportCurrent() {
-            report(window?.occlusionState.contains(.visible) ?? false)
+            guard let window else {
+                report(false)
+                return
+            }
+            report(window.isVisible && window.occlusionState.contains(.visible))
         }
 
         private func report(_ visible: Bool) {
